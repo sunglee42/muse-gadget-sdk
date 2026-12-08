@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include "muse_voice_prompt.h"
 #include "esp_timer.h"
 #include "muse_f2.h"
 #include "sdkconfig.h"
@@ -503,12 +504,12 @@ static void toggle_phone_setup(void)
     muse_ble_status(&b);
     if (on && b.name[0]) {
         /* The setup name stays up: it is the instruction for pairing. */
-        muse_state_set_caption("Phone setup: %s", b.name);
+        muse_state_set_caption(VOICE_PROMPT("Phone setup: %s", "手機設定：%s"), b.name);
     } else if (on) {
-        muse_state_set_caption("Phone setup on");
+        muse_state_set_caption(VOICE_PROMPT("Phone setup on", "手機設定已開啟"));
     } else {
         /* Off is a confirmation, not a state worth keeping on screen. */
-        muse_state_set_hint("Phone setup off");
+        muse_state_set_hint(VOICE_PROMPT("Phone setup off", "手機設定已關閉"));
     }
 }
 
@@ -634,6 +635,34 @@ static void aux_button(bool pressed, bool edge)
 /* No touch: the aux button opens the menu and steps down it; any press wakes. */
 static void menu_button(bool pressed, bool edge)
 {
+#if CONFIG_MUSE_RLCD42_EXTRA
+    static bool menu_hold;
+    static bool back_sent;
+    static int64_t pressed_at;
+    if (pressed && edge) {
+        menu_hold = !muse_state_asleep() && !s_talk_down && !NOTE_TOGGLED()
+                    && muse_menu_is_open();
+        back_sent = false;
+        if (menu_hold) {
+            pressed_at = esp_timer_get_time();
+            muse_state_poke();
+        }
+    }
+    if (menu_hold) {
+        /* Defer Down while deciding a menu press. A held key goes back once
+         * and its release cannot move the selection or reopen the menu. */
+        if (!back_sent && muse_menu_is_open()) {
+            if (esp_timer_get_time() - pressed_at >= 500000) {
+                muse_menu_key(MUSE_MENU_BACK);
+                back_sent = true;
+            } else if (!pressed) {
+                muse_menu_key(MUSE_MENU_DOWN);
+            }
+        }
+        if (!pressed) menu_hold = false;
+        return;
+    }
+#endif
     if (!edge || !pressed) {
         return;
     }
@@ -1298,7 +1327,7 @@ static void dedicated_buttons(unsigned ev)
             bool on = !muse_settings_speaker_on();
             muse_settings_set_speaker_on(on);
             if (muse_state_mode(NULL) == MUSE_MODE_IDLE) {
-                muse_state_set_hint(on ? "Speaker on" : "Speaker off");
+                muse_state_set_hint(on ? VOICE_PROMPT("Speaker on", "喇叭已開啟") : VOICE_PROMPT("Speaker off", "喇叭已靜音"));
             }
         }
     }

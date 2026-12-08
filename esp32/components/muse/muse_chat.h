@@ -167,6 +167,10 @@ float muse_turn_progress(size_t played, int *message);
  * it again when the speaker switches its reply layout, and pages after that
  * use the new width.
  */
+#if CONFIG_MUSE_RLCD42_EXTRA
+/* 400 px panel, 8 px margins, 16 px cells drawn at 125%. */
+#define MUSE_RLCD42_LINE_CELLS 18
+#endif
 void muse_chat_set_caption_px(int width_px, int (*glyph_px)(uint32_t letter, uint32_t next));
 
 /* Reply speech as 16 kHz mono. Waits up to wait_ms for some; returns frames read. */

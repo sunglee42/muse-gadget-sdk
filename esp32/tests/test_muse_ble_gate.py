@@ -38,6 +38,10 @@ int main(int argc, char **argv)
         printf("%d\n", muse_ble_gate_link_ok(atoi(argv[2]), atoi(argv[3]), atoi(argv[4])));
         return 0;
     }
+    if (argc == 3 && !strcmp(argv[1], "wifi-join")) {
+        printf("%d\n", muse_ble_gate_is_wifi_join(argv[2]));
+        return 0;
+    }
     if (argc == 3) {   /* cmd test_build: in this build at all */
         printf("%d\n", muse_ble_gate_in_build(argv[1], atoi(argv[2])));
         return 0;
@@ -88,13 +92,22 @@ class MuseBleGate(unittest.TestCase):
         ble = (MUSE / "muse_ble.c").read_text()
         run = ble[ble.index("static void run_command(char *cmd, muse_line_origin_t origin)"):]
         run = run[:run.index("\n}\n")]
-        self.assertIn("if (wireless && !muse_ble_gate_in_build(cmd, test_build)) {", run)
+        self.assertIn("if (wireless && !muse_ble_gate_in_build(cmd, test_build || extra_wifi)) {", run)
         kconfig = (ROOT / "main" / "Kconfig.projbuild").read_text()
         block = kconfig[kconfig.index("config MUSE_GADGET_TEST_BUILD"):]
         self.assertIn("default n", block[:block.index("help")])
         for overlay in (ROOT / "devices").glob("sdkconfig.muse*"):
             if overlay.name != "sdkconfig.muse-bench":
                 self.assertNotIn("CONFIG_MUSE_GADGET_TEST_BUILD=y", overlay.read_text(), overlay.name)
+
+    def test_rlcd42_extra_allowlist_is_limited_to_network_join(self) -> None:
+        for cmd in (*PROVISIONING, "wifi.scan", "volume"):
+            with self.subTest(cmd=cmd):
+                result = subprocess.check_output([str(self.exe), "wifi-join", cmd], text=True).strip()
+                self.assertEqual(result == "1", cmd in ("wifi.ssid", "wifi.pass", "wifi.connect"))
+        ble = (MUSE / "muse_ble.c").read_text()
+        self.assertIn("#if CONFIG_MUSE_RLCD42_EXTRA\n    const bool extra_wifi =", ble)
+        self.assertIn("muse_ble_gate_allows(cmd, was_set_up || extra_wifi,", ble)
 
     def test_the_wired_console_skips_the_window(self) -> None:
         # A release build refuses Wi-Fi and account writes from a wireless origin only; a wired console's line runs
@@ -155,7 +168,7 @@ class MuseBleGate(unittest.TestCase):
 
     def test_wiring(self) -> None:
         ble = (MUSE / "muse_ble.c").read_text()
-        self.assertIn("} else if (!part && wireless && !muse_ble_gate_allows(cmd, was_set_up, esp_timer_get_time(), "
+        self.assertIn("} else if (!part && wireless && !muse_ble_gate_allows(cmd, was_set_up || extra_wifi, esp_timer_get_time(), "
                       "s_window_until_us)) {", ble)
         self.assertIn("return muse_link_token_stored() || muse_settings_hatch_token_len() > 0;", ble)
         # The writes also need a passkey-authenticated bond (the code on the screen).

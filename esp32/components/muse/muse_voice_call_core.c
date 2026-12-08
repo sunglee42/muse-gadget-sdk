@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include "muse_voice_prompt.h"
 #include "muse_voice_call_core.h"
 
 #include <stdio.h>
@@ -1803,15 +1804,15 @@ bool muse_vc_end_call_body(const muse_vc_call_t *c, int64_t ended_wall_ms, int64
 const char *muse_vc_end_caption(muse_vc_end_t why)
 {
     switch (why) {
-    case MUSE_VC_END_LOCAL: return "CALL ENDED";
-    case MUSE_VC_END_STOP: return "MUSE ENDED THE CALL";
-    case MUSE_VC_END_REMOTE: return "MUSE ENDED THE CALL";
-    case MUSE_VC_END_REJECTED: return "MUSE DIDN'T TAKE THE CALL";
-    case MUSE_VC_END_FAILED: return "CALL FAILED";
-    case MUSE_VC_END_NO_ANSWER: return "MUSE DIDN'T ANSWER";
-    case MUSE_VC_END_IDLE: return "CALL ENDED: ALL QUIET";
-    case MUSE_VC_END_MAX: return "CALL TIME LIMIT";
-    case MUSE_VC_END_LOST: return "LOST CONNECTION TO MUSE";
+    case MUSE_VC_END_LOCAL: return VOICE_PROMPT("CALL ENDED", "通話結束");
+    case MUSE_VC_END_STOP: return VOICE_PROMPT("MUSE ENDED THE CALL", "Muse 已掛斷");
+    case MUSE_VC_END_REMOTE: return VOICE_PROMPT("MUSE ENDED THE CALL", "Muse 已掛斷");
+    case MUSE_VC_END_REJECTED: return VOICE_PROMPT("MUSE DIDN'T TAKE THE CALL", "Muse 未接聽");
+    case MUSE_VC_END_FAILED: return VOICE_PROMPT("CALL FAILED", "通話失敗");
+    case MUSE_VC_END_NO_ANSWER: return VOICE_PROMPT("MUSE DIDN'T ANSWER", "Muse 未接聽");
+    case MUSE_VC_END_IDLE: return VOICE_PROMPT("CALL ENDED: ALL QUIET", "通話因靜音逾時結束");
+    case MUSE_VC_END_MAX: return VOICE_PROMPT("CALL TIME LIMIT", "已達通話時限");
+    case MUSE_VC_END_LOST: return VOICE_PROMPT("LOST CONNECTION TO MUSE", "與 Muse 的連線中斷");
     default: return "";
     }
 }

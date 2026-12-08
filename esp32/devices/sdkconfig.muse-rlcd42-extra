@@ -43,3 +43,7 @@ CONFIG_MUSE_VIDEO=n
 CONFIG_HOMEHUB_OTA_ENABLED=n
 # Add the SDK token locally after flashing (web flasher Device settings),
 # or in this build's ignored sdkconfig. Never put it in this overlay.
+
+# High-contrast reading and larger menu labels on the reflective display.
+CONFIG_MUSE_UI_THEME=y
+CONFIG_LV_FONT_MONTSERRAT_24=y

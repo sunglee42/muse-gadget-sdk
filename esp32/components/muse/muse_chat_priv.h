@@ -158,6 +158,9 @@ size_t muse_hatch_base64(const uint8_t *in, size_t n, char *out);
  * of wrapped lines holding byte `at` of `text` (false if there's no text). */
 void muse_hatch_tail_words(const char *src, char *out, size_t cap);
 bool muse_hatch_caption_at(const char *text, size_t at, char *out, size_t cap);
+#if CONFIG_MUSE_RLCD42_EXTRA
+size_t muse_rlcd42_line_end(const char *text, size_t available);
+#endif
 /* Manual pages, with the same word/UTF-8 wrapping as automatic captions.
  * Returns the total number of pages; page is clamped to that range. */
 #if CONFIG_MUSE_BOARD_SENSECAP_WATCHER || CONFIG_MUSE_LATEST_REPLY || CONFIG_MUSE_BOARD_WXM_WG1200

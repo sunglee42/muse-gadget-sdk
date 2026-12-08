@@ -203,6 +203,22 @@ static bool next_line(const char **text, int cols, int px, const char **start, s
     return end != p;
 }
 
+#if CONFIG_MUSE_RLCD42_EXTRA
+/* The live transcript is a bounded span. Copy at most one event payload before wrapping. */
+size_t muse_rlcd42_line_end(const char *text, size_t available)
+{
+    char sample[4 * MUSE_RLCD42_LINE_CELLS + 1];
+    size_t n = available < sizeof(sample) ? available : sizeof(sample) - 1;
+    while (n && n < available && ((unsigned char)text[n] & 0xc0) == 0x80) --n;
+    memcpy(sample, text, n);
+    sample[n] = 0;
+    const char *p = sample, *start;
+    size_t len;
+    next_line(&p, MUSE_RLCD42_LINE_CELLS, 0, &start, &len);
+    return (size_t)(p - sample);
+}
+#endif
+
 /* Whether the wrapped line at `start` begins a line of `text`, rather than
  * carrying on the one before (muse_text_strip_markdown's `wrapped`). */
 static bool starts_line(const char *text, const char *start)

@@ -50,6 +50,7 @@
  * word tagged with the call's generation (s_status).
  */
 
+#include "muse_voice_prompt.h"
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -97,7 +98,11 @@ static const char *TAG = "muse_call";
 #define MIC_PIECE 320
 #define QUIET_STEP_US (1000000LL * MIC_PIECE / MUSE_VC_MIC_RATE)   /* one piece of quiet: 20 ms */
 #define LINES_PER_POLL 8
+#if CONFIG_MUSE_RLCD42_EXTRA
+#define EV_TEXT (4 * MUSE_RLCD42_LINE_CELLS + 1)
+#else
 #define EV_TEXT 72
+#endif
 #if CONFIG_MUSE_REALTIME_VOICE_GREETING
 #define GREETING true
 #else
@@ -400,6 +405,9 @@ static size_t caption_page_end(size_t from)
 {
     size_t end = s_caption_visible;
     if (from < s_caption_response && s_caption_response < end) end = s_caption_response;
+#if CONFIG_MUSE_RLCD42_EXTRA
+    return from + muse_rlcd42_line_end(s_caption_text + from, end - from);
+#else
     if (end - from <= 32) return end;
     size_t cut = from + 32;
     while (cut > from && (s_caption_text[cut] & 0xc0) == 0x80) --cut;
@@ -407,6 +415,7 @@ static size_t caption_page_end(size_t from)
     size_t word = cut;
     while (word > from && s_caption_text[word] != ' ' && s_caption_text[word] != '\n') --word;
     return word > from ? word : cut;
+#endif
 }
 
 static void pump_caption(int64_t now)
@@ -415,6 +424,8 @@ static void pump_caption(int64_t now)
     reveal_caption(now);
     if (s_caption_read >= s_caption_visible) return;
     size_t from = s_caption_page;
+    while (from < s_caption_visible && (s_caption_text[from] == ' ' || s_caption_text[from] == '\n')) ++from;
+    if (from == s_caption_visible) return;
     size_t end = caption_page_end(from);
     if (end <= s_caption_read) {
         if (now < s_caption_due) return;
@@ -423,7 +434,7 @@ static void pump_caption(int64_t now)
         if (from == s_caption_visible) return;
         end = caption_page_end(from);
     }
-    char phrase[33];
+    char phrase[EV_TEXT];
     size_t n = end - from;
     memcpy(phrase, s_caption_text + from, n);
     phrase[n] = 0;
@@ -431,7 +442,11 @@ static void pump_caption(int64_t now)
     muse_vc_call_activity(&s_call, now);   /* a text-only reply may span the idle deadline */
     s_caption_read = end;
     s_caption_page = from;
+#if CONFIG_MUSE_RLCD42_EXTRA
+    s_caption_due = now + 1000000;
+#else
     s_caption_due = now + 160000;  /* keep the last word legible at a page break */
+#endif
 }
 
 static void reply_caption(muse_vc_span_t raw, bool final)
@@ -1101,7 +1116,7 @@ static void on_line(void *ctx, const char *line, size_t len)
         }
         ESP_LOGW(TAG, "server error: code %s, type %s", code[0] ? code : "-", etype[0] ? etype : "-");
         if (!before || !strcmp(code, "session_dead")) {
-            strlcpy(s_error, code[0] ? code : etype[0] ? etype : "CALL FAILED", sizeof(s_error));
+            strlcpy(s_error, code[0] ? code : etype[0] ? etype : VOICE_PROMPT("CALL FAILED", "通話失敗"), sizeof(s_error));
         }
         break;
     }
@@ -1265,7 +1280,7 @@ static bool begin_call(uint32_t gen)
     s_stop_drain_until = 0;
     s_stop_ended = false;
     if (!muse_session_call_connect()) {
-        emit(MUSE_VOICE_CALL_EV_ENDED, muse_hatch_configured() ? "CAN'T REACH MUSE" : "MUSE NOT SET UP");
+        emit(MUSE_VOICE_CALL_EV_ENDED, muse_hatch_configured() ? VOICE_PROMPT("CAN'T REACH MUSE", "無法連線至 Muse") : VOICE_PROMPT("MUSE NOT SET UP", "請先設定 Muse"));
         return true;
     }
     if (s_end_gen.load() == gen) {
@@ -1281,7 +1296,7 @@ static bool begin_call(uint32_t gen)
     const char *device = muse_voice_call_device_id();
     if (!muse_vc_admission(id, device ? device : "", GREETING, admission, sizeof(admission)) ||
         strlcat(admission, MUSE_VC_CAPABILITY_OFFER, sizeof(admission)) >= sizeof(admission)) {
-        emit(MUSE_VOICE_CALL_EV_ENDED, "CALL FAILED");
+        emit(MUSE_VOICE_CALL_EV_ENDED, VOICE_PROMPT("CALL FAILED", "通話失敗"));
         return true;
     }
     int64_t now = now_us();

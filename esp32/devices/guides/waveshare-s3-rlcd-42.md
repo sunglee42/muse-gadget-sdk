@@ -11,4 +11,5 @@ power. Use high-contrast text and simple images; colors become monochrome.
 The optional voice build enables live calls and local Hey Muse detection.
 Tap KEY to start or end a call. Enable wake detection under Sound settings.
 Live calls depend on Muse service support. The reflective LCD has no adjustable
-backlight. Battery telemetry, RTC, and SD storage are not exposed.
+backlight. The status bar estimates battery level from voltage. RTC and SD
+storage are not exposed.

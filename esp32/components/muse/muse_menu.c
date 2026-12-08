@@ -230,6 +230,13 @@ static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color, 
 static void set_text(lv_obj_t *l, const char *text)
 {
     text = muse_lang_menu(text);
+#if CONFIG_MUSE_RLCD42_EXTRA
+    char hint[96];
+    if (l == s_hint_select || l == s_hint_down) {
+        snprintf(hint, sizeof(hint), "%s: %s", l == s_hint_select ? "KEY" : "BOOT", text);
+        text = hint;
+    }
+#endif
     if (strcmp(lv_label_get_text(l), text) != 0) {
         if (l == s_title || l == s_page) {
             const lv_font_t *font = muse_lang_label_font(text, s_fine);
@@ -713,11 +720,12 @@ bool muse_menu_is_open(void)
     return s_open;
 }
 
-/* Where on the bottom bar a button's hint goes, from its face icon: -1 left,
+/* Where on the hint bar a button's hint goes, from its face icon: -1 left,
  * 0 middle, 1 right. An icon centred on an edge goes by the side it's moved to. */
 static int bar_slot(const muse_button_hint_t *icon)
 {
     switch (icon->align) {
+    case LV_ALIGN_TOP_LEFT:
     case LV_ALIGN_BOTTOM_LEFT:
     case LV_ALIGN_LEFT_MID:
         return -1;
@@ -729,21 +737,27 @@ static int bar_slot(const muse_button_hint_t *icon)
     }
 }
 
-static void align_on_bar(lv_obj_t *l, int slot, int pad)
+static void align_on_bar(lv_obj_t *l, int slot, int pad, bool top)
 {
-    if (slot < 0) {
-        lv_obj_align(l, LV_ALIGN_BOTTOM_LEFT, 2 * pad, -pad);
-    } else if (slot == 0) {
-        lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -pad);
-    } else {
-        lv_obj_align(l, LV_ALIGN_BOTTOM_RIGHT, -2 * pad, -pad);
-    }
+    const lv_align_t align[2][3] = {
+        { LV_ALIGN_BOTTOM_LEFT, LV_ALIGN_BOTTOM_MID, LV_ALIGN_BOTTOM_RIGHT },
+        { LV_ALIGN_TOP_LEFT, LV_ALIGN_TOP_MID, LV_ALIGN_TOP_RIGHT },
+    };
+    lv_obj_align(l, align[top][slot + 1], -2 * pad * slot, top ? pad : -pad);
 }
 
 void muse_menu_build(lv_obj_t *parent, int w, int h)
 {
     bool small = h < 200 || w < 200;
     const lv_font_t *font = muse_lang_montserrat(small ? FONT_COMPACT : &lv_font_montserrat_20);
+#if CONFIG_MUSE_RLCD42_EXTRA
+    const bool top_hints = true;
+#if LV_FONT_MONTSERRAT_24
+    font = muse_lang_montserrat(&lv_font_montserrat_24);
+#endif
+#else
+    const bool top_hints = false;
+#endif
     const lv_font_t *fine = small ? &lv_font_unscii_8 : &lv_font_unscii_16;
     s_fine = fine;
     int pad = small ? 2 : 8;
@@ -751,6 +765,7 @@ void muse_menu_build(lv_obj_t *parent, int w, int h)
     int title_h = small ? lv_font_get_line_height(muse_lang_label_font(muse_lang_menu("MENU"), fine)) + 5 : 40;
     int hint_h = small ? 17 : 44;
     s_row_h = small ? 16 : 36;
+    int top_h = top_hints ? hint_h : 0;
     s_visible_rows = (h - title_h - hint_h) / s_row_h;
     /* A button on the right edge (StickS3) gets its hint turned on end in a
      * strip beside it, clear of the list, unless the board can't spare the
@@ -771,12 +786,12 @@ void muse_menu_build(lv_obj_t *parent, int w, int h)
 
     s_title = label(s_root, fine, COLOR_DIM, "MENU");
     lv_obj_set_style_text_letter_space(s_title, lv_obj_get_style_text_font(s_title, 0) == fine ? 1 : 0, 0);
-    lv_obj_align(s_title, LV_ALIGN_TOP_MID, 0, small ? 3 : 12);
+    lv_obj_align(s_title, LV_ALIGN_TOP_MID, 0, (small ? 3 : 12) + top_h);
 
     s_list = lv_obj_create(s_root);
     lv_obj_remove_style_all(s_list);
     lv_obj_set_size(s_list, w - strip, s_visible_rows * s_row_h);
-    lv_obj_set_pos(s_list, 0, title_h);
+    lv_obj_set_pos(s_list, 0, title_h + top_h);
     lv_obj_set_style_pad_hor(s_list, pad, 0);
     lv_obj_set_flex_flow(s_list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_OFF);
@@ -803,7 +818,7 @@ void muse_menu_build(lv_obj_t *parent, int w, int h)
     s_page_box = lv_obj_create(s_root);
     lv_obj_remove_style_all(s_page_box);
     lv_obj_set_size(s_page_box, w - 4 * pad - strip, h - hint_h - 1 - (title_h + pad));
-    lv_obj_set_pos(s_page_box, 2 * pad, title_h + pad);
+    lv_obj_set_pos(s_page_box, 2 * pad, title_h + pad + top_h);
     lv_obj_set_scrollbar_mode(s_page_box, LV_SCROLLBAR_MODE_OFF);
     lv_obj_remove_flag(s_page_box, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(s_page_box, LV_OBJ_FLAG_HIDDEN);
@@ -818,7 +833,8 @@ void muse_menu_build(lv_obj_t *parent, int w, int h)
     lv_obj_set_size(rule, w, 1);
     muse_theme_set_style_bg_color(rule, lv_color_hex(COLOR_RULE), 0);
     lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
-    lv_obj_align(rule, LV_ALIGN_BOTTOM_MID, 0, -hint_h);
+    lv_obj_align(rule, top_hints ? LV_ALIGN_TOP_MID : LV_ALIGN_BOTTOM_MID,
+                 0, top_hints ? hint_h : -hint_h);
     int select = bar_slot(talk);
     s_hint_down = label(s_root, font, COLOR_TEXT, "");
     if (aux_side) {
@@ -837,10 +853,10 @@ void muse_menu_build(lv_obj_t *parent, int w, int h)
         if (down == select) {
             down = select > -1 ? select - 1 : 0;
         }
-        align_on_bar(s_hint_down, down, pad);
+        align_on_bar(s_hint_down, down, pad, top_hints);
     }
     s_hint_select = label(s_root, font, COLOR_TEXT, "");
-    align_on_bar(s_hint_select, select, pad);
+    align_on_bar(s_hint_select, select, pad, top_hints);
 }
 
 bool muse_menu_tick(float now)

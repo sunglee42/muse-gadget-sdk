@@ -38,6 +38,10 @@
 #include "driver/i2s_std.h"
 #if CONFIG_MUSE_RLCD42_EXTRA
 #include "driver/i2s_tdm.h"
+#include "driver/usb_serial_jtag.h"
+#include "esp_adc/adc_cali.h"
+#include "esp_adc/adc_cali_scheme.h"
+#include "esp_adc/adc_oneshot.h"
 #endif
 #include "driver/spi_master.h"
 #include "esp_check.h"
@@ -247,6 +251,50 @@ static void display_unlock(void)
     xSemaphoreGiveRecursive(s_lv_lock);
 }
 
+#if CONFIG_MUSE_RLCD42_EXTRA
+/* Waveshare's 03_ADC_Test measures VBAT on ADC1 channel 3 through a 3:1 divider. */
+#define BAT_ADC ADC_CHANNEL_3
+static adc_oneshot_unit_handle_t s_battery_adc;
+static adc_cali_handle_t s_battery_cali;
+
+static esp_err_t battery_init(void)
+{
+    const adc_oneshot_unit_init_cfg_t unit = { .unit_id = ADC_UNIT_1 };
+    const adc_oneshot_chan_cfg_t channel = {
+        .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_12,
+    };
+    const adc_cali_curve_fitting_config_t cali = {
+        .unit_id = ADC_UNIT_1, .chan = BAT_ADC,
+        .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_12,
+    };
+    ESP_RETURN_ON_ERROR(adc_oneshot_new_unit(&unit, &s_battery_adc), TAG, "battery ADC");
+    ESP_RETURN_ON_ERROR(adc_oneshot_config_channel(s_battery_adc, BAT_ADC, &channel), TAG, "battery channel");
+    return adc_cali_create_scheme_curve_fitting(&cali, &s_battery_cali);
+}
+
+static esp_err_t read_power(muse_power_t *out)
+{
+    *out = (muse_power_t){ .battery_pct = -1, .usb = usb_serial_jtag_is_connected() };
+    if (!s_battery_cali) return ESP_OK;
+
+    int sum = 0;
+    for (int i = 0; i < 8; ++i) {
+        int raw;
+        ESP_RETURN_ON_ERROR(adc_oneshot_read(s_battery_adc, BAT_ADC, &raw), TAG, "battery ADC read");
+        sum += raw;
+    }
+    int mv;
+    ESP_RETURN_ON_ERROR(adc_cali_raw_to_voltage(s_battery_cali, sum / 8, &mv), TAG, "battery calibration");
+    mv *= 3;
+    if (mv >= 2500 && mv <= 4350) {
+        out->battery_mv = mv;
+        /* Use the same voltage-to-percent endpoints as the factory demo. */
+        out->battery_pct = mv <= 3000 ? 0 : mv >= 4120 ? 100 : (mv - 3000) * 100 / 1120;
+    }
+    return ESP_OK;
+}
+#endif
+
 static esp_err_t init(void)
 {
     ESP_RETURN_ON_ERROR(muse_gpio_button_init(&s_boot, GPIO_NUM_0), TAG, "BOOT button");
@@ -254,6 +302,7 @@ static esp_err_t init(void)
 #if CONFIG_MUSE_RLCD42_EXTRA
     ESP_RETURN_ON_ERROR(muse_gpio_button_init(&s_talk, TALK_GPIO), TAG, "KEY button");
     s_talk.pressed = gpio_get_level(TALK_GPIO) == 0;
+    ESP_ERROR_CHECK_WITHOUT_ABORT(battery_init());
 #endif
     const i2c_master_bus_config_t bus = {
         .i2c_port = I2C_NUM_0,
@@ -400,8 +449,8 @@ static const muse_board_t s_board = {
 #if CONFIG_MUSE_RLCD42_EXTRA
     .talk_button = "KEY",
     .aux_button = "BOOT",
-    .talk_hint = { LV_ALIGN_BOTTOM_LEFT, 12, -12 },
-    .aux_hint = { LV_ALIGN_BOTTOM_RIGHT, -12, -12 },
+    .talk_hint = { LV_ALIGN_TOP_LEFT, 12, 12 },
+    .aux_hint = { LV_ALIGN_TOP_RIGHT, -12, 12 },
     .frame_ms = 100,
 #else
     .talk_button = "boot",
@@ -424,6 +473,7 @@ static const muse_board_t s_board = {
     .poll_buttons = poll_buttons,
 #if CONFIG_MUSE_RLCD42_EXTRA
     .wait_buttons = wait_buttons,
+    .read_power = read_power,
 #endif
 };
 

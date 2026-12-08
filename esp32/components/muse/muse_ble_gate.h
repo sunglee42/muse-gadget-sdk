@@ -38,6 +38,9 @@
 /* A command that changes the gadget's Wi-Fi or Muse account. */
 bool muse_ble_gate_is_provisioning(const char *cmd);
 
+/* Network join writes allowed by the RLCD42 Extra phone setup window. */
+bool muse_ble_gate_is_wifi_join(const char *cmd);
+
 /* Whether cmd may run: set_up = a device token (or a hand-set Muse token) is
  * stored; window_until_us = the end of the user's setup window (0: none). */
 bool muse_ble_gate_allows(const char *cmd, bool set_up, int64_t now_us, int64_t window_until_us);

@@ -18,9 +18,15 @@
 
 #include <string.h>
 
+bool muse_ble_gate_is_wifi_join(const char *cmd)
+{
+    return !strcmp(cmd, "wifi.ssid") || !strcmp(cmd, "wifi.pass") || !strcmp(cmd, "wifi.connect");
+}
+
 bool muse_ble_gate_is_provisioning(const char *cmd)
 {
-    static const char *const CMDS[] = { "wifi.ssid", "wifi.pass", "wifi.connect", "wifi.forget",
+    if (muse_ble_gate_is_wifi_join(cmd)) return true;
+    static const char *const CMDS[] = { "wifi.forget",
                                         "hatch.host", "hatch.vm", "hatch.token", "hatch.token+" };
     for (size_t i = 0; i < sizeof(CMDS) / sizeof(CMDS[0]); i++) {
         if (!strcmp(cmd, CMDS[i])) {

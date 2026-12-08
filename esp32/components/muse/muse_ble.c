@@ -180,16 +180,24 @@ static void run_command(char *cmd, muse_line_origin_t origin)
 #else
     const bool test_build = false;
 #endif
+    /* The RLCD42 Extra setup page can change networks without granting account
+     * writes. Require the physical setup window even before first pairing. */
+#if CONFIG_MUSE_RLCD42_EXTRA
+    const bool extra_wifi = muse_ble_gate_is_wifi_join(cmd);
+#else
+    const bool extra_wifi = false;
+#endif
     bool was_set_up = set_up();
     bool wireless = origin != MUSE_LINE_WIRED;   /* anything but the physical console port: fail closed */
     bool part = s_token_parts && !strcmp(cmd, "hatch.token+");
     s_token_parts = false;   /* any other command ends a token's parts */
-    if (wireless && !muse_ble_gate_in_build(cmd, test_build)) {
+    if (wireless && !muse_ble_gate_in_build(cmd, test_build || extra_wifi)) {
         res = "not in this build";   /* a release build: Wi-Fi and the account are set up in the Muse app */
-    } else if (!part && wireless && !muse_ble_gate_allows(cmd, was_set_up, esp_timer_get_time(), s_window_until_us)) {
+    } else if (!part && wireless && !muse_ble_gate_allows(cmd, was_set_up || extra_wifi, esp_timer_get_time(), s_window_until_us)) {
         /* Set up, so Wi-Fi and the account change over the air only from a window the user opens (Settings >
          * Bluetooth > Phone setup) or after Reset pairing. The wired console skips it. */
-        res = "error: locked: turn on Phone setup, or reset pairing";
+        res = extra_wifi ? "error: locked: turn on Phone setup"
+                         : "error: locked: turn on Phone setup, or reset pairing";
     } else if (!strcmp(cmd, "wifi.ssid")) {
         strlcpy(s_pending_ssid, v, sizeof(s_pending_ssid));
         s_pending_pass[0] = '\0';

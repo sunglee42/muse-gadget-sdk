@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include "muse_voice_prompt.h"
 #include "muse_voice.h"
 
 #include <math.h>
@@ -411,21 +412,21 @@ void muse_voice_cancel_shutdown(void) { atomic_store(&s_shutdown, false); }
 
 /* The caption while a link comes up: a call connecting, or a press while a
  * client's BLE link is up but not ready for it. */
-#define CAPTION_CONNECTING "Connecting"
+#define CAPTION_CONNECTING VOICE_PROMPT("Connecting", "連線中")
 /* A push-to-talk turn the bench guard held that never rose (ptt.minrise): nothing went. */
-#define CAPTION_NOTHING_HEARD "Didn't catch that"
+#define CAPTION_NOTHING_HEARD VOICE_PROMPT("Didn't catch that", "沒有聽清楚")
 
 const char *muse_voice_call_label(void)
 {
     if (!muse_voice_ptt_call()) return NULL;
     switch (muse_voice_call_view()) {
     case MUSE_VOICE_VIEW_CONNECTING: return CAPTION_CONNECTING;
-    case MUSE_VOICE_VIEW_READY: return "Hold to talk";
+    case MUSE_VOICE_VIEW_READY: return VOICE_PROMPT("Hold to talk", "長按說話");
     case MUSE_VOICE_VIEW_LISTENING:
     case MUSE_VOICE_VIEW_THINKING:   /* never a text label for a turn's state */
     case MUSE_VOICE_VIEW_WORKING:    /* Muse still on it (#278): the face shows it */
     case MUSE_VOICE_VIEW_SPEAKING: return "";
-    case MUSE_VOICE_VIEW_ENDING: return "Ending call";
+    case MUSE_VOICE_VIEW_ENDING: return VOICE_PROMPT("Ending call", "正在結束通話");
     default: return NULL;
     }
 }
@@ -434,11 +435,11 @@ const char *muse_voice_call_hint(void)
 {
     if (!muse_voice_ptt_call()) return NULL;
     switch (muse_voice_call_view()) {
-    case MUSE_VOICE_VIEW_LISTENING: return "Release";
+    case MUSE_VOICE_VIEW_LISTENING: return VOICE_PROMPT("Release", "放開按鍵");
     case MUSE_VOICE_VIEW_THINKING:
-    case MUSE_VOICE_VIEW_SPEAKING: return "HOLD TO\nINTERRUPT";
+    case MUSE_VOICE_VIEW_SPEAKING: return VOICE_PROMPT("HOLD TO\nINTERRUPT", "長按打斷");
     case MUSE_VOICE_VIEW_ENDING: return "";
-    default: return "HOLD TO\nTALK";
+    default: return VOICE_PROMPT("HOLD TO\nTALK", "長按說話");
     }
 }
 
@@ -928,7 +929,7 @@ static bool record(bool seeded, bool barge_in, size_t *held, char *why, size_t c
         muse_state_set_caption("%s", photo);
     } else
 #endif
-    muse_state_set_caption(s_live ? "" : "Recording...");   /* no "Listening" text: the ring says it */
+    muse_state_set_caption(s_live ? "" : VOICE_PROMPT("Recording...", "錄音中"));   /* no "Listening" text: the ring says it */
     bool heard = false, ok = true;
     bool gave_up = false;   /* Muse failed this note: it's kept, and goes later */
     char text[96];
@@ -1019,7 +1020,7 @@ static bool record(bool seeded, bool barge_in, size_t *held, char *why, size_t c
             } else
 #endif
             /* The format is the caption's own text, for its translation (muse_lang.c). */
-            muse_state_set_caption(s_live ? " %.1fs" : "Recording %.1fs", (double)n / MUSE_AUDIO_RATE);
+            muse_state_set_caption(s_live ? VOICE_PROMPT(" %.1fs", "錄音 %.1f 秒") : VOICE_PROMPT("Recording %.1fs", "錄音中 %.1f 秒"), (double)n / MUSE_AUDIO_RATE);
         }
         /*
          * Capture runs 60-80 ms behind real time and people let go on their
@@ -1116,7 +1117,7 @@ static bool hatch_reply(bool *delivered, const char *opening)
             case MUSE_HATCH_EV_SENT:
                 *delivered = true;
                 if (!speaking && !replied) {
-                    muse_state_set_caption("Note sent, waiting for Muse");
+                    muse_state_set_caption(VOICE_PROMPT("Note sent, waiting for Muse", "已送出，等待 Muse 回覆"));
                 }
                 break;
             case MUSE_HATCH_EV_REPLY:
@@ -1306,7 +1307,7 @@ static const char *not_ready_reason(void)
     muse_hatch_status_t st;
     muse_hatch_status(&st);
     switch (st.state) {
-    case MUSE_HATCH_NOT_SET: return "Set up Muse first";
+    case MUSE_HATCH_NOT_SET: return VOICE_PROMPT("Set up Muse first", "請先設定 Muse");
     case MUSE_HATCH_OFFLINE: return "No Wi-Fi";
     default: return "Can't reach Muse";
     }
@@ -1562,18 +1563,18 @@ static void hold_rec(bool tried)
 #if CONFIG_MUSE_RESEND_NOTES
     if (s_rec_n && !make_room(s_rec_n)) {
         drop_rec();
-        go_idle("Couldn't save the note");
+        go_idle(VOICE_PROMPT("Couldn't save the note", "無法儲存語音"));
         return;
     }
 #endif
     if (s_held_count >= HELD_MAX) {   /* can_record() leaves room: not expected */
         drop_rec();
-        go_idle("Couldn't save the note");
+        go_idle(VOICE_PROMPT("Couldn't save the note", "無法儲存語音"));
         return;
     }
     if (!s_rec_n) {   /* nothing captured: realloc to 0 would free s_rec and return NULL */
         drop_rec();
-        too_short("Hold to talk");
+        too_short(VOICE_PROMPT("Hold to talk", "長按說話"));
         return;
     }
     int16_t *pcm = heap_caps_realloc(s_rec, s_rec_n * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -1588,7 +1589,7 @@ static void hold_rec(bool tried)
         back_off();
     }
     ESP_LOGI(TAG, "saved a %.1fs note to send later (%d waiting)", (double)s_rec_n / MUSE_AUDIO_RATE, s_held_count);
-    go_idle(tried ? "Saved, will try again" : "Saved, sends when online");
+    go_idle(tried ? VOICE_PROMPT("Saved, will try again", "已儲存，稍後重試") : VOICE_PROMPT("Saved, sends when online", "已儲存，連線後傳送"));
 }
 
 typedef enum {
@@ -1700,14 +1701,14 @@ static bool send_held(bool asleep)
     if (asleep || landed == MUSE_HATCH_EV_DONE) {
         muse_hatch_turn_cancel();   /* asleep, the reply is left for the app */
         if (asleep) {
-            muse_state_set_caption("Saved note sent");
+            muse_state_set_caption(VOICE_PROMPT("Saved note sent", "已送出暫存語音"));
         } else {
-            go_idle("Saved note sent");
+            go_idle(VOICE_PROMPT("Saved note sent", "已送出暫存語音"));
         }
         return false;
     }
     bool delivered;
-    return hatch_reply(&delivered, "Saved note sent");
+    return hatch_reply(&delivered, VOICE_PROMPT("Saved note sent", "已送出暫存語音"));
 }
 #else
 /*
@@ -1724,7 +1725,7 @@ static bool send_held(bool quiet)
              h->tries + 1);
     if (!quiet) {
         muse_state_set_mode(MUSE_MODE_THINKING);
-        muse_state_set_caption("Sending saved note");
+        muse_state_set_caption(VOICE_PROMPT("Sending saved note", "正在傳送暫存語音"));
     }
     muse_hatch_turn_begin();
     size_t sent = 0;
@@ -1733,7 +1734,7 @@ static bool send_held(bool quiet)
     if (fed == FED && quiet) {
         delivered = wait_landed() != MUSE_HATCH_EV_NONE;
     } else if (fed == FED) {
-        interrupted = hatch_reply(&delivered, "Sending voice note");
+        interrupted = hatch_reply(&delivered, VOICE_PROMPT("Sending voice note", "正在傳送語音"));
     }
     if (fed != FED || quiet) {
         muse_hatch_turn_cancel();   /* asleep, the reply is left for the app */
@@ -1750,7 +1751,7 @@ static bool send_held(bool quiet)
         s_next_send_us = 0;   /* the next one right away */
         s_send_backoff_us = RETRY_MIN_US;
         if (quiet) {
-            muse_state_set_caption("Saved note sent");
+            muse_state_set_caption(VOICE_PROMPT("Saved note sent", "已送出暫存語音"));
         }
         return interrupted;
     } else if (++h->tries >= HELD_TRIES) {
@@ -1819,14 +1820,14 @@ static bool finish_note(void)
         if (s_live && !fed) {
             /* Muse is behind (still connecting, say): the rest from the kept note. */
             muse_state_set_mode(MUSE_MODE_THINKING);
-            muse_state_set_caption("Sending voice note");
+            muse_state_set_caption(VOICE_PROMPT("Sending voice note", "正在傳送語音"));
             fed = feed_rest(s_rec, s_rec_n, &s_sent, false, true) == FED;
             if (!fed) {
                 muse_hatch_turn_cancel();
             }
         }
         if (fed) {
-            interrupted = hatch_reply(&delivered, "Sending voice note");
+            interrupted = hatch_reply(&delivered, VOICE_PROMPT("Sending voice note", "正在傳送語音"));
         }
         if (delivered || interrupted || hands_free_off()) {
             drop_rec();   /* a hands-free note whose listening was turned off is never kept */
@@ -1847,7 +1848,7 @@ static bool finish_note(void)
 #endif
     muse_hatch_turn_end();   /* before the chirp, which takes ~90 ms */
     muse_audio_chirp(0);
-    return hatch_reply(&delivered, "Sending voice note");
+    return hatch_reply(&delivered, VOICE_PROMPT("Sending voice note", "正在傳送語音"));
 }
 
 /*
@@ -1864,12 +1865,12 @@ static bool can_record(void)
     muse_hatch_status_t st;
     muse_hatch_status(&st);
     if (st.state == MUSE_HATCH_NOT_SET) {
-        go_idle("Set up Muse first");
+        go_idle(VOICE_PROMPT("Set up Muse first", "請先設定 Muse"));
         return false;
     }
 #if !CONFIG_MUSE_RESEND_NOTES   /* with it, the oldest saved note makes room */
     if ((!ready || s_held_count) && s_held_count >= HELD_MAX) {
-        go_idle("Notes still waiting to send");
+        go_idle(VOICE_PROMPT("Notes still waiting to send", "尚有語音等待傳送"));
         return false;
     }
 #endif
@@ -1961,7 +1962,7 @@ static void call_input(call_ui_t *c)
         muse_voice_call_end();
         muse_state_set_level(0);
         call_view(MUSE_VOICE_VIEW_ENDING);
-        muse_state_set_caption("Hanging up...");
+        muse_state_set_caption(VOICE_PROMPT("Hanging up...", "正在掛斷"));
     }
 }
 
@@ -1997,13 +1998,13 @@ static void run_call(bool ptt, size_t waking_chunks)
     if (atomic_load(&s_shutdown) || c.input_epoch != muse_input_call_epoch()) {
         atomic_store(&s_call_view, MUSE_VOICE_VIEW_NONE);
         atomic_store(&s_ptt_call, false);
-        if (!atomic_load(&s_shutdown)) go_idle("Input lost, press again");
+        if (!atomic_load(&s_shutdown)) go_idle(VOICE_PROMPT("Input lost, press again", "輸入中斷，請再按一次"));
         return;
     }
     muse_wakeword_set_ptt_turn(true);   /* a call pauses the runner like a recorded turn */
     muse_state_set_level(0);
     muse_state_set_progress(0);
-    muse_state_set_caption("Connecting to Muse...");
+    muse_state_set_caption(VOICE_PROMPT("Connecting to Muse...", "正在連線至 Muse"));
 #if CONFIG_MUSE_VOICE_SOFTWARE_AEC
     /* Hands-free only (#382): the mic stays open while Muse talks; NULL (no
      * AEC, or it couldn't start): half-duplex, as without it. */
@@ -2031,7 +2032,7 @@ static void run_call(bool ptt, size_t waking_chunks)
             switch (ev) {
             case MUSE_VOICE_CALL_EV_READY:
                 c.live = true;
-                muse_state_set_caption(ptt ? "Hold yellow to talk" : "In a call, press to hang up");
+                muse_state_set_caption(ptt ? VOICE_PROMPT("Hold yellow to talk", "長按 KEY 說話") : VOICE_PROMPT("In a call, press to hang up", "通話中，按 KEY 掛斷"));
                 break;
             case MUSE_VOICE_CALL_EV_HEARD:
                 caption_until = 0;
@@ -2051,7 +2052,7 @@ static void run_call(bool ptt, size_t waking_chunks)
                 caption_until = 0;
                 c.server_hold = true;
                 finish_release(&c);
-                muse_state_set_caption("One moment...");
+                muse_state_set_caption(VOICE_PROMPT("One moment...", "請稍候"));
                 break;
             case MUSE_VOICE_CALL_EV_RESUME:
                 c.server_hold = false;
@@ -2166,7 +2167,7 @@ static void run_call(bool ptt, size_t waking_chunks)
             c.release_until || c.awaiting || status.sending ? MUSE_VOICE_VIEW_THINKING :
             status.working ? MUSE_VOICE_VIEW_WORKING : MUSE_VOICE_VIEW_READY;
         if (ptt && view == MUSE_VOICE_VIEW_READY && muse_voice_call_view() != view) {
-            muse_state_set_caption("Hold yellow to talk");
+            muse_state_set_caption(VOICE_PROMPT("Hold yellow to talk", "長按 KEY 說話"));
         }
         /* level also animates the mouth; only LISTENING displays the meter.
          * Clear before changing modes so speaker level cannot cross into it. */
@@ -2174,8 +2175,8 @@ static void run_call(bool ptt, size_t waking_chunks)
         call_view(view);
         muse_state_set_level(view == MUSE_VOICE_VIEW_SPEAKING ? (n ? muse_audio_level(out, n) : 0) :
                              view == MUSE_VOICE_VIEW_LISTENING ? mic_level : 0);
-        if (ptt && status.overflow) muse_state_set_caption("Mic buffer full, release and retry");
-        else if (ptt && status.reply_lost) muse_state_set_caption("Reply missed, hold to try again");
+        if (ptt && status.overflow) muse_state_set_caption(VOICE_PROMPT("Mic buffer full, release and retry", "錄音已滿，請放開再試"));
+        else if (ptt && status.reply_lost) muse_state_set_caption(VOICE_PROMPT("Reply missed, hold to try again", "未收到回覆，請長按再試"));
         if (c.hung_up && now > c.give_up) break;
     }
 #if CONFIG_LV_USE_SNAPSHOT
@@ -2213,7 +2214,7 @@ static void run_call(bool ptt, size_t waking_chunks)
 #endif
     muse_state_set_level(0);
     s_monitor_db = -100.0f;
-    if (!atomic_load(&s_shutdown)) go_idle(ended && text[0] ? text : "Call ended");
+    if (!atomic_load(&s_shutdown)) go_idle(ended && text[0] ? text : VOICE_PROMPT("Call ended", "通話結束"));
     atomic_store(&s_call_view, MUSE_VOICE_VIEW_NONE);
     atomic_store(&s_ptt_call, false);
 }
@@ -2279,7 +2280,7 @@ static void face_show(face_t face)
         break;
     case FACE_ERROR:
         set_mode(MUSE_MODE_ERROR);
-        muse_state_set_caption("%s", "Something went wrong");
+        muse_state_set_caption("%s", VOICE_PROMPT("Something went wrong", "發生錯誤"));
         s_face_until = now + FACE_ERROR_US;
         break;
     default:
@@ -2390,10 +2391,10 @@ static void mg_turn(mg_route_t route, bool from_client, bool barge_in, bool wake
     if (!in_call) {
         set_mode(MUSE_MODE_LISTENING);
         muse_state_set_progress(0);
-        muse_state_set_caption(ble ? "" : "Recording for later");
+        muse_state_set_caption(ble ? "" : VOICE_PROMPT("Recording for later", "正在錄音，稍後傳送"));
     }
     if (!mg_voice_begin(route, from_client)) {
-        go_idle(ble ? "Open Muse app" : "Couldn't record");
+        go_idle(ble ? VOICE_PROMPT("Open Muse app", "請開啟 Muse 應用程式") : VOICE_PROMPT("Couldn't record", "無法錄音"));
         return;
     }
     size_t n = 0;
@@ -2481,7 +2482,7 @@ static void mg_turn(mg_route_t route, bool from_client, bool barge_in, bool wake
         /* Saved to the queue with nobody to answer: that's the end of it. */
         s_face = FACE_NONE;
         make_happy();
-        go_idle("Saved for your phone");
+        go_idle(VOICE_PROMPT("Saved for your phone", "已儲存，等待手機連線"));
     } else if (!from_client && !call_on()) {
         /* The utterance is with the assistant now; assistant_state takes it from here. */
         s_face_pending = -1;
@@ -2723,7 +2724,7 @@ static void voice_task(void *arg)
              * client's link is up but the app isn't ready (or push-to-talk is
              * off): it's coming, say so. No link, or not set up (setup
              * happens in the app): "Open Muse app". */
-            go_idle(muse_link_token_stored() && mg_voice_client_linked() ? CAPTION_CONNECTING : "Open Muse app");
+            go_idle(muse_link_token_stored() && mg_voice_client_linked() ? CAPTION_CONNECTING : VOICE_PROMPT("Open Muse app", "請開啟 Muse 應用程式"));
             continue;
         }
 #endif
@@ -2780,7 +2781,7 @@ static void voice_task(void *arg)
                     pre_reset();
 #endif
                 } else {
-                    too_short("Hold to talk");   /* a tap of the talk key: a hint (#283) */
+                    too_short(VOICE_PROMPT("Hold to talk", "長按說話"));   /* a tap of the talk key: a hint (#283) */
                 }
                 continue;
             }
@@ -2881,8 +2882,8 @@ static void voice_task(void *arg)
                 drop_rec();
                 pre_reset();
                 if (atomic_load(&s_shutdown) || muse_state_mode(NULL) == MUSE_MODE_OFF) continue;
-                if (t == TOGGLE_MIC_ERROR) go_idle("Microphone error, try again");
-                else if (t == TOGGLE_TOO_SHORT) too_short("Record a longer note");
+                if (t == TOGGLE_MIC_ERROR) go_idle(VOICE_PROMPT("Microphone error, try again", "麥克風異常，請再試一次"));
+                else if (t == TOGGLE_TOO_SHORT) too_short(VOICE_PROMPT("Record a longer note", "請錄久一點"));
                 else go_idle("");
                 continue;
             }
@@ -2905,7 +2906,7 @@ static void voice_task(void *arg)
             pre_reset();
             if (atomic_load(&s_shutdown) || muse_state_mode(NULL) == MUSE_MODE_OFF) continue;
             if (s_capture_failed) {
-                go_idle("Microphone error, try again");   /* never a tap (#311) */
+                go_idle(VOICE_PROMPT("Microphone error, try again", "麥克風異常，請再試一次"));   /* never a tap (#311) */
                 continue;
             }
 #if CONFIG_MUSE_REALTIME_VOICE && !CONFIG_MUSE_BOARD_M5STACK_STOPWATCH_FAMILY
@@ -2917,7 +2918,7 @@ static void voice_task(void *arg)
                 continue;
             }
 #endif
-            too_short("Hold to talk");
+            too_short(VOICE_PROMPT("Hold to talk", "長按說話"));
             continue;
         }
         if (!ok) {
@@ -2955,7 +2956,7 @@ esp_err_t muse_voice_start(QueueHandle_t queue)
     s_pre = heap_caps_malloc(PRE_CAP_CHUNKS * sizeof(pre_chunk_t), MUSE_BIG_CAPS);
     if (!s_pre || muse_audio_init(muse_settings_volume(), muse_settings_mic_gain()) != ESP_OK) {
         muse_state_set_mode(MUSE_MODE_ERROR);
-        muse_state_set_caption("Audio didn't start");
+        muse_state_set_caption(VOICE_PROMPT("Audio didn't start", "無法啟動音訊"));
         return ESP_FAIL;
     }
     /* Stack in PSRAM if there is any (this task never writes flash) to spare internal RAM for Wi-Fi/BLE;
@@ -2966,7 +2967,7 @@ esp_err_t muse_voice_start(QueueHandle_t queue)
          * muse_audio_init() left open: on the Watcher that's ~33 mA. */
         muse_audio_power(false);
         muse_state_set_mode(MUSE_MODE_ERROR);
-        muse_state_set_caption("Audio didn't start");
+        muse_state_set_caption(VOICE_PROMPT("Audio didn't start", "無法啟動音訊"));
         return ESP_ERR_NO_MEM;
     }
 #if CONFIG_MUSE_WAKEWORD_ENABLE

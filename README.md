@@ -4,6 +4,7 @@
 
 The `rlcd42-extra` profile runs Muse over Wi-Fi on the non-touch Waveshare ESP32-S3-RLCD-4.2. The phone app is used for initial pairing. It supports the 400 × 300 reflective display, ES8311 speaker, ES7210 microphones and both hardware buttons.
 The upstream `rlcd42` profile is also available. Use `rlcd42-extra` or the Python helper below for this port.
+The display defaults to a light theme with larger reply text and top-aligned menu hints. The status bar estimates battery percentage from the measured voltage.
 
 Install ESP-IDF **v6.0.3** with ESP32-S3 support. From the ESP-IDF terminal, enter the `esp32` directory and run:
 

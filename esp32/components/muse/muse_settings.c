@@ -179,8 +179,14 @@ esp_err_t muse_settings_init(void)
     if (nvs_get_u8(s_nvs, "face_quiet", &b) == ESP_OK) atomic_store(&s_face_down_quiet, b != 0);
 #endif
 #if CONFIG_MUSE_UI_THEME
-    b=MUSE_THEME_AUTO;load_u8("ui_theme_v1",&b);
-    atomic_store(&s_theme,b<=MUSE_THEME_LIGHT?b:MUSE_THEME_AUTO);
+#if CONFIG_MUSE_RLCD42_EXTRA
+    const uint8_t default_theme = MUSE_THEME_LIGHT;
+#else
+    const uint8_t default_theme = MUSE_THEME_AUTO;
+#endif
+    b = default_theme;
+    load_u8("ui_theme_v1", &b);
+    atomic_store(&s_theme,b <= MUSE_THEME_LIGHT ? b : default_theme);
 #endif
 #if CONFIG_MUSE_AVATAR_SYNC
     b = MUSE_AVATAR_BUILTIN;

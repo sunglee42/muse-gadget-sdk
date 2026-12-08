@@ -4,6 +4,12 @@
 
 上游的 `rlcd42` 板型設定仍可使用。本移植請使用下方 Python 工具，或使用 `tools/muse/board.sh build rlcd42-extra`。
 
+自訂版預設白底深字，回覆字幕放大，選單的 KEY／BOOT 操作提示在上方。
+選單內短按 BOOT 移到下一項，長按約半秒回上一層，在主選單長按則回主畫面。
+主畫面左上是 KEY 麥克風，右上是 BOOT 選單，左下是連線狀態，右下是電量。
+電量百分比依電池電壓估算，供參考。USB 連線狀態只根據 USB 主機連接判斷，
+無法確認是否正在充電。電壓無效或無法校準時不顯示百分比。
+
 ## 語音通話與喚醒版 rlcd42-extra-voice.zip
 
 將 ZIP 解壓到新資料夾，照 FLASH-WINDOWS.txt 備份及燒錄，保留原廠備份。分區沿用原版，正常更新會保留配對。連上 Wi-Fi 後開啟 Sound 的喇叭並調好音量。
@@ -21,7 +27,7 @@
 - 僅適用無觸控 ESP32-S3-RLCD-4.2／同硬體的保護蓋版；不適用 Touch-RLCD。
 - USB 供電、400×300 橫向黑白介面、KEY 按住錄音放開送出、螢幕文字回答。
 - 喇叭目前以本機測試音及錄音回放驗證；**沒有新增自動朗讀 Muse 回答的 TTS**。
-- 不包含喚醒詞、即時語音通話、AEC、電池估量、RTC、SD 或溫濕度功能。
+- 不包含喚醒詞、即時語音通話、AEC、RTC、SD 或溫濕度功能。
 - 啟用 Unifont CJK 字型供繁體中文回覆。已通過 4 MB app 分區容量檢查。
 - 原廠 TDM 初始化啟用 ES7210 四個 ADC 輸入；此版先取第一聲道，第二聲道不混音。
   收音、極性、音量及螢幕朝向仍須實測。
@@ -37,6 +43,13 @@
 
 螢幕初始化、像素轉換和 LVGL 顯示沿用 Muse SDK 上游的 RLCD42 驅動。
 TDM 音訊設定與 KEY 配置取自 Waveshare 原廠 `07_Audio_Test`。
+
+## 用 BLE 設定 Wi-Fi
+
+在板上透過 BOOT 選單找到並開啟 **Phone setup**。使用 Chrome 或 Edge 開啟
+`tools/muse/ble_setup.html`，連上板子，依板上顯示的碼完成藍牙配對（若瀏覽器提示）。
+輸入 2.4 GHz Wi-Fi 的名稱與密碼後按 **Join**。設定時窗為 10 分鐘。
+這個頁面可加入網路。清除所有網路與改寫 Muse 帳號資料仍須走原有設定流程。
 
 ## Windows 準備
 
@@ -121,19 +134,9 @@ python tools\rlcd42.py flash --stage muse --port COM5
 
 ## 選項：使用 GitHub Actions 建置
 
-專案內的 `.github/workflows/rlcd42.yml` 是手動建置流程，尚未在 GitHub 執行。
-若不想在 Windows 安裝 ESP-IDF，可將完整專案放到**自己的 GitHub repository**，
-到 Actions → **RLCD-4.2 staged firmware** → Run workflow。
+推送韌體或建置流程變更到 `ESP32-S3-RLCD-4.2` 分支時，GitHub Actions 會編譯正式的 voice 包。也可從 Actions → **RLCD-4.2 voice firmware** → **Run workflow** 手動啟動。
 
-三個 job 分別編譯 selftest、muse 與 voice，使用上游鎖定的 ESP-IDF v6.0.3 映像；
-成功後可從 Artifacts 下載 `rlcd42-extra-selftest` 、`rlcd42-extra-muse` 與 `rlcd42-extra-voice`。
-每個 artifact 包含一個 ZIP。先解開 artifact，再解開其中 ZIP，閱讀
-`FLASH-WINDOWS.txt`。此路線只需要 Windows Python、esptool 和 USB 資料線，
-不需要本機 ESP-IDF。先備份，再燒錄 selftest，硬體通過後才燒錄 muse。
-
-流程不需要 GitHub secrets 或 Muse token；token 在燒錄 Muse 版後才於本機設定。
-若 build 失敗，不會產出成功的韌體 artifact；請提供該 job 的錯誤日誌以繼續修正。
-GitHub Actions 流程尚待線上驗證。
+建置使用 ESP-IDF v6.0.3。成功後從 Artifacts 下載 `rlcd42-extra-voice`，解開後再解壓其中的韌體 ZIP，依 `FLASH-WINDOWS.txt` 備份和燒錄。Muse token 在燒錄後於本機設定。
 
 本機 ESP-IDF 建置成功後，也可自行打包：
 
