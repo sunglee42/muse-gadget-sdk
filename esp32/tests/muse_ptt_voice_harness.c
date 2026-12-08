@@ -208,6 +208,7 @@ bool muse_settings_haptics(void) { return false; }
 static muse_board_t voice_board;   /* no motor */
 const muse_board_t *muse_board = &voice_board;
 int muse_settings_volume(void) { return 20; }
+bool muse_settings_speaker_on(void) { return true; }
 int muse_settings_mic_gain(void) { return 30; }
 int muse_audio_mic_gain(void) { return muse_settings_mic_gain(); }
 bool muse_wifi_connected(void) { return ready; }
@@ -1562,7 +1563,7 @@ int main(int argc,char **argv) {
         bool delivered_note;
         assert(hatch_reply(&delivered_note, "Sending voice note"));
         assert(queue.n==1 && queue.items[0].type==MUSE_PTT_UP);
-        run_call(true,0);
+        run_call(true,0, false);
         assert(starts==1 && delivered>0 && delivered<=6 && !held && !notes);
         return 0;
     }
@@ -1593,7 +1594,7 @@ int main(int argc,char **argv) {
         muse_voice_cancel_shutdown(); assert(!atomic_load(&s_shutdown)); return 0;
     }
     if(scenario>=30 && scenario<=33) {
-        run_call(true,0);
+        run_call(true,0, false);
         assert(ends==1 && !muse_voice_in_call() && !held && muse_input_call_epoch()==1);
         assert(delivered==(scenario==33?0:1));
         /* Nothing queued before overflow can restart capture, including DOWN. */
@@ -1604,19 +1605,19 @@ int main(int argc,char **argv) {
         int before=delivered;
         post(MUSE_PTT_DOWN,false);
         assert(got_event(MUSE_PTT_DOWN) && s_press_input_epoch==1);
-        run_call(true,0);
+        run_call(true,0, false);
         assert(starts==2 && delivered>before && !muse_voice_in_call());
         return 0;
     }
     if(scenario==34) {
         overflow_input(MUSE_PTT_DOWN);
-        run_call(true,0);
+        run_call(true,0, false);
         assert(!starts && !delivered && !muse_voice_in_call() && mode==MUSE_MODE_IDLE);
         assert(!got_event(MUSE_PTT_DOWN));
         return 0;
     }
     if(scenario>=22 && scenario<=28) {
-        run_call(true,0);
+        run_call(true,0, false);
         assert(mic_at[2] && !level_at[2] && views[2]!=MUSE_VOICE_VIEW_LISTENING);
         assert(talk_edges>=1 && !talk_values[0]);
         if(scenario==22) {
@@ -1654,7 +1655,7 @@ int main(int argc,char **argv) {
         }
         if(scenario==17) {
             push(MUSE_PTT_UP); /* release after the threshold, before start */
-            run_call(true,n);
+            run_call(true,n, false);
             /* The whole pre-roll first (in order: muse_voice_call_audio checks), then
              * at most the release's tail (HOLD_MS 250: the call starts 50 ms
              * sooner than at 300, so the tail can still be open). */
@@ -1667,14 +1668,14 @@ int main(int argc,char **argv) {
     if(scenario==141) {
         /* The goodbye a remote end plays: 3 s of it before the delayed
          * ENDED event, not a 2 s tail. */
-        run_call(true,0);
+        run_call(true,0, false);
         assert(tail_reads==150 && ended_event && !ends && !held && !muse_voice_in_call());
         assert(clock_us>=3000000 && clock_us<5000000);
         return 0;
     }
     if(scenario==16) {
         muse_voice_shutdown(0);
-        run_call(true, 0);
+        run_call(true, 0, false);
         assert(!starts && !muse_voice_in_call());
         return 0;
     }
@@ -1684,7 +1685,7 @@ int main(int argc,char **argv) {
         fprintf(stderr, "unknown voice scenario %d\n", scenario);
         return 2;
     }
-    run_call(scenario!=5 && scenario!=49 && scenario!=149, 0);
+    run_call(scenario!=5 && scenario!=49 && scenario!=149, 0, false);
     assert(starts==1 && !muse_voice_in_call() && !muse_voice_ptt_call());
     assert(level==0 && !allocations && !notes);
     if(scenario==1) {
@@ -1724,7 +1725,7 @@ int main(int argc,char **argv) {
     if(scenario==15) {
         frame=0; ready_event=ended_event=false;
         scenario=6;
-        run_call(true, 0);
+        run_call(true, 0, false);
         assert(starts==2 && !muse_voice_in_call() && !muse_voice_call_label());
     }
 #endif

@@ -41,6 +41,7 @@
 typedef enum {
     MUSE_PTT_DOWN,
     MUSE_PTT_UP,
+    MUSE_PTT_WAKE_CALL,  /* Wake phrase alone requests a hands-free call. */
     MUSE_PTT_END_CALL,   /* StopWatch speaker (blue) press in a call; never a talk-button release */
 } muse_ptt_t;
 

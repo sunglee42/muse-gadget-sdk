@@ -1165,7 +1165,7 @@ static int caption_band_h(void)
 #define SMALL_BAND_Y (-34)
 #elif CONFIG_MUSE_RLCD42_EXTRA
 /* A full-width caption band just above the two bottom corner groups. */
-#define SMALL_BAND_W ((s_w - 16) * 4 / 5)
+#define SMALL_BAND_W (s_w - 16)
 #define SMALL_BAND_Y (-48)
 #else
 #define SMALL_BAND_W s_w
@@ -1213,13 +1213,15 @@ static void set_caption_font(const char *caption)
 #if CONFIG_MUSE_CJK_FONT
 #if CONFIG_MUSE_RLCD42_EXTRA
     (void)caption;
-    lv_obj_set_style_text_font(s_caption_lbl, caption_font(), 0);
-    lv_obj_set_height(s_caption_lbl, lv_font_get_line_height(caption_font()) + 6);
+    LV_FONT_DECLARE(muse_font_rlcd42_tc_20);
+    static lv_font_t tc_font;
+    if (!tc_font.get_glyph_dsc) {
+        tc_font = muse_font_rlcd42_tc_20;
+        tc_font.fallback = caption_font();
+    }
+    lv_obj_set_style_text_font(s_caption_lbl, &tc_font, 0);
+    lv_obj_set_height(s_caption_lbl, lv_font_get_line_height(&tc_font) + 6);
     lv_obj_set_style_pad_hor(s_caption_lbl, CJK_BAND_PAD, 0);
-    lv_obj_set_style_transform_pivot_x(s_caption_lbl, lv_pct(50), 0);
-    lv_obj_set_style_transform_pivot_y(s_caption_lbl, lv_pct(50), 0);
-    lv_obj_set_style_transform_scale_x(s_caption_lbl, 320, 0);
-    lv_obj_set_style_transform_scale_y(s_caption_lbl, 320, 0);
     lv_label_set_long_mode(s_caption_lbl, LV_LABEL_LONG_MODE_CLIP);
     return;
 #endif
@@ -2191,7 +2193,25 @@ static void build_screen(void)
 #endif
 #if CONFIG_MUSE_WAKEWORD_ENABLE
     /* Whenever the wake word is on, so it's never listening unseen. */
+#if CONFIG_MUSE_RLCD42_EXTRA
+    /* Match the 28 px connectivity icons with a solid, five-bar waveform. */
+    static const int heights[] = {8, 16, 24, 16, 8};
+    s_listen_icon = lv_obj_create(status);
+    lv_obj_remove_style_all(s_listen_icon);
+    lv_obj_remove_flag(s_listen_icon, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(s_listen_icon, 28, 28);
+    for (int i = 0; i < 5; ++i) {
+        lv_obj_t *bar = lv_obj_create(s_listen_icon);
+        lv_obj_remove_style_all(bar);
+        lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_size(bar, 3, heights[i]);
+        lv_obj_set_style_bg_color(bar, lv_color_black(), 0);
+        lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+        lv_obj_align(bar, LV_ALIGN_CENTER, (i - 2) * 5, 0);
+    }
+#else
     s_listen_icon = make_mic(status, s_small ? 10 : 14);
+#endif
     lv_obj_add_flag(s_listen_icon, LV_OBJ_FLAG_HIDDEN);
 #endif
 #if CONFIG_MUSE_RLCD42_EXTRA
@@ -3353,12 +3373,14 @@ static void update_chrome(float now)
     }
 
 #if CONFIG_MUSE_WAKEWORD_ENABLE
-    /* Lit while the wake word is listening, dim while it's on but paused
-     * (Muse talking, a button turn, the runner stopped). */
+    /* Keep the indicator visible while wake is enabled, even if paused.
+     * Color displays also distinguish active listening by color. */
     int listen = !muse_wakeword_enabled() ? 0 : muse_wakeword_listening() ? 2 : 1;
     if (listen != s_shown_listen) {
         lv_obj_set_flag(s_listen_icon, LV_OBJ_FLAG_HIDDEN, listen == 0);
+#if !CONFIG_MUSE_RLCD42_EXTRA
         color_mic(s_listen_icon, listen == 2 ? COLOR_ACCENT : COLOR_DIM);
+#endif
         s_shown_listen = listen;
     }
 #endif

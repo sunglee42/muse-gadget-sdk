@@ -40,6 +40,9 @@
 #include "muse_settings.h"
 #include "muse_state.h"
 #include "muse_voice.h"
+#if CONFIG_MUSE_RLCD42_EXTRA && CONFIG_MUSE_REALTIME_VOICE
+#include "muse_voice_call.h"
+#endif
 #include "muse_wakeword.h"
 #include "ww_runner.h"
 
@@ -235,8 +238,8 @@ static bool post_ptt(muse_ptt_t type)
     muse_input_event_t ev = { .type = type, .synthetic = true, .epoch = muse_input_call_epoch(),
                               .at_us = esp_timer_get_time(), .disables = s_arm_gen };
     if (xQueueSend(s_queue, &ev, 0) != pdTRUE) {
-        ESP_LOGW(TAG, "input queue full, synthetic %s %s", type == MUSE_PTT_DOWN ? "down" : "up",
-                 type == MUSE_PTT_DOWN ? "dropped" : "retried next chunk");
+        ESP_LOGW(TAG, "input queue full, wake event %d %s", type,
+                 type == MUSE_PTT_UP ? "retried next chunk" : "dropped");
         return false;
     }
     return true;
@@ -261,6 +264,17 @@ static void tick(const muse_wakeword_input_t *in)
         s_armed_us = esp_timer_get_time();
         s_arm_gen = atomic_load(&s_disables);
         muse_state_set_asleep(false);   /* like a talk press: the prompt must be seen */
+#if CONFIG_MUSE_RLCD42_EXTRA && CONFIG_MUSE_REALTIME_VOICE
+        if (muse_voice_call_ready() && !s_up_owed) {
+            /* The voice task owns the call. End the local speech detector's
+             * armed state so it cannot also post a voice-note turn. */
+            muse_wakeword_core_abort(&s_core);
+            if (!post_ptt(MUSE_PTT_WAKE_CALL)) {
+                muse_state_set_caption("請再說一次 Hey Muse");
+            }
+            return;
+        }
+#endif
         muse_state_set_caption("HEY MUSE HEARD - SPEAK NOW");
     }
     if (act & MUSE_WW_ACTION_POST_PTT_DOWN) {

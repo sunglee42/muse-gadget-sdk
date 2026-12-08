@@ -2005,7 +2005,7 @@ static void call_view(muse_voice_view_t view)
 /* One read/write per pass paces the shared duplex bus. PTT admits the held
  * interval plus a bounded capture-lag tail; never idle pre-roll or a block
  * crossing into a different press. */
-static void run_call(bool ptt, size_t waking_chunks)
+static void run_call(bool ptt, size_t waking_chunks, bool wake_call)
 {
     static int16_t out[MUSE_AUDIO_CHUNK];
     static const int16_t silence[MUSE_AUDIO_CHUNK];
@@ -2014,6 +2014,8 @@ static void run_call(bool ptt, size_t waking_chunks)
     muse_vc_gate_init(&c.gate, false, ptt ? 0 : CALL_TAIL_US);
     bool ended = false;
     int64_t caption_until = 0;
+    int64_t ready_tone_until = 0;
+    bool ready_prompt_pending = false;
 #if CONFIG_LV_USE_SNAPSHOT
     int64_t last_write = 0, longest_write_gap = 0;
     unsigned empty_during_speech = 0, write_errors = 0;
@@ -2058,6 +2060,17 @@ static void run_call(bool ptt, size_t waking_chunks)
             switch (ev) {
             case MUSE_VOICE_CALL_EV_READY:
                 c.live = true;
+                if (wake_call && !c.hung_up) {
+                    if (muse_settings_speaker_on() && muse_settings_volume() > 0) {
+                        muse_audio_chirp(1);
+                        /* Discard the capture made before READY and leave
+                         * time for the queued chirp to clear the speaker. */
+                        ready_tone_until = esp_timer_get_time() + CALL_SPEAKER_LAG_US;
+                    }
+                    captured = false;
+                    ready_prompt_pending = true;
+                    break;
+                }
                 muse_state_set_caption(ptt ? VOICE_PROMPT("Hold yellow to talk", "長按 KEY 說話") : VOICE_PROMPT("In a call, press to hang up", "通話中，按 KEY 掛斷"));
                 break;
             case MUSE_VOICE_CALL_EV_HEARD:
@@ -2099,7 +2112,7 @@ static void run_call(bool ptt, size_t waking_chunks)
             c.server_hold = status.hold;
             if (c.server_hold || (c.release_until && esp_timer_get_time() >= c.release_until)) finish_release(&c);
         }
-        bool mic = captured && !c.hung_up && !c.server_hold && c.input_epoch == muse_input_call_epoch();
+        bool mic = captured && now >= ready_tone_until && !c.hung_up && !c.server_hold && c.input_epoch == muse_input_call_epoch();
         if (ptt) mic = mic && capture_window && (c.held || c.release_until) && press == c.press && status.capture;
         else mic = mic && c.live &&
 #if CONFIG_MUSE_VOICE_SOFTWARE_AEC
@@ -2111,12 +2124,20 @@ static void run_call(bool ptt, size_t waking_chunks)
         /* AEC sends its cleaned frames below, so `mic` is false in this mode.
          * Audio the call may not take (a server hold, say) reaches AEC as
          * silence, so none of it is sent in a later frame. */
-        bool aec_mic = aec && captured && c.live && !c.hung_up && !c.server_hold &&
+        bool aec_mic = aec && captured && now >= ready_tone_until && c.live && !c.hung_up && !c.server_hold &&
                        c.input_epoch == muse_input_call_epoch();
         muse_mic_ring_set(mic || aec_mic);   /* AEC's open mic captures for Muse too: the ring */
 #else
         muse_mic_ring_set(mic);   /* the call's mic open: what goes to Muse this chunk */
 #endif
+        if (ready_prompt_pending && (mic
+#if CONFIG_MUSE_VOICE_SOFTWARE_AEC
+                                     || aec_mic
+#endif
+                                     )) {
+            muse_state_set_caption("請說話");
+            ready_prompt_pending = false;
+        }
         if (ptt && mic) {
             c.awaiting = true;
             if (c.release_until) {
@@ -2726,6 +2747,24 @@ static void voice_task(void *arg)
             }
             muse_state_poke();
             NOTE_REAL_EDGE(ev);
+#if CONFIG_MUSE_RLCD42_EXTRA && CONFIG_MUSE_WAKEWORD_ENABLE && CONFIG_MUSE_REALTIME_VOICE
+            if (ev.type == MUSE_PTT_WAKE_CALL) {
+                if (ev.epoch == muse_input_call_epoch() && muse_wakeword_turn_wanted(ev.disables) &&
+                    !atomic_load(&s_shutdown)) {
+                    if (muse_voice_call_ready()) {
+                        s_press_input_epoch = ev.epoch;
+                        s_press_mark = 0;
+                        claim_turn();
+                        muse_wifi_power(MUSE_WIFI_FULL);
+                        run_call(false, 0, true);
+                        pre_reset();
+                    } else {
+                        go_idle("Muse 尚未就緒，請再試一次");
+                    }
+                }
+                continue;
+            }
+#endif
             /* Synthetic (wake word) edges carry no call epoch/mark. */
             if (ev.type != MUSE_PTT_DOWN ||
                 (!ev_synthetic(&ev) && ev.epoch != muse_input_call_epoch())) {
@@ -2806,7 +2845,7 @@ static void voice_task(void *arg)
                 } else if (wifi_route && s_press_input_epoch == muse_input_call_epoch() &&
                            muse_voice_call_ready()) {
                     muse_wifi_power(MUSE_WIFI_FULL);
-                    run_call(false, 0);
+                    run_call(false, 0, false);
                     pre_reset();
 #endif
                 } else {
@@ -2869,20 +2908,9 @@ static void voice_task(void *arg)
 #endif
         muse_wifi_power(MUSE_WIFI_FULL);
 #if CONFIG_MUSE_REALTIME_VOICE
-#if CONFIG_MUSE_RLCD42_EXTRA && CONFIG_MUSE_WAKEWORD_ENABLE
-        /* A detected phrase opens a hands-free call; speech starts after connect. */
-        if (synthetic && muse_voice_call_ready()) {
-            muse_wakeword_turn_ended();
-            pending_down = false;
-            s_press_input_epoch = muse_input_call_epoch();
-            run_call(false, 0);
-            pre_reset();
-            continue;
-        }
-#endif
         if (ptt && !synthetic) {   /* a wake word turn is a voice note, not a call */
             pending_down = false;
-            if (muse_voice_call_ready()) run_call(true, wake ? s_pre_fill : 0);
+            if (muse_voice_call_ready()) run_call(true, wake ? s_pre_fill : 0, false);
             else {
                 muse_input_clear_call_pending(s_press_mark);
                 if (!muse_wifi_connected()) muse_wifi_apply();
@@ -2944,7 +2972,7 @@ static void voice_task(void *arg)
             /* Other boards retain tap-to-call beside holding for a note, for
              * a press still of this input epoch (#311). */
             if (s_press_input_epoch == muse_input_call_epoch() && muse_voice_call_ready()) {
-                run_call(false, 0);
+                run_call(false, 0, false);
                 pre_reset();
                 continue;
             }
