@@ -363,15 +363,6 @@ menu "Muse"
         depends on MUSE_BOARD_WAVESHARE_S3_RLCD42
         default n
 
-    config MUSE_RLCD_SELFTEST
-        bool "RLCD offline display, button and audio test"
-        depends on MUSE_RLCD42_EXTRA
-        default n
-        help
-            Standalone hardware test. Does not start Wi-Fi, BLE or Muse.
-            KEY records up to three seconds and plays back on release.
-            BOOT plays a quiet test tone.
-
     # Always defined, unlike the target-dependent board options, so
     # idf_component.yml rules can select each board's managed components.
     config MUSE_BOARD_ID

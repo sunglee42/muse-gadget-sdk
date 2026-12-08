@@ -38,7 +38,7 @@ class PackageTests(unittest.TestCase):
             with patch.object(package_tool, 'ROOT', root), \
                  patch.object(package_tool, 'build_dir', return_value=build), \
                  patch.object(package_tool, 'validate_image'):
-                out = package_tool.package('muse')
+                out = package_tool.package()
             with zipfile.ZipFile(out) as z:
                 self.assertIsNone(z.testzip())
                 self.assertNotIn('sdkconfig', z.namelist())
@@ -56,7 +56,7 @@ class PackageTests(unittest.TestCase):
                  patch.object(package_tool, 'build_dir', return_value=build), \
                  patch.object(package_tool, 'validate_image'):
                 with self.assertRaisesRegex(RuntimeError, 'token'):
-                    package_tool.package('muse')
+                    package_tool.package()
 
     def test_refuses_outside_build_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -69,4 +69,4 @@ class PackageTests(unittest.TestCase):
                  patch.object(package_tool, 'build_dir', return_value=build), \
                  patch.object(package_tool, 'validate_image'):
                 with self.assertRaisesRegex(RuntimeError, 'outside'):
-                    package_tool.package('muse')
+                    package_tool.package()

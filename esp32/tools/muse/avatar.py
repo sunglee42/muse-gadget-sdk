@@ -144,7 +144,7 @@ BOARDS = {
 }
 # Keep the existing keys for saved avatar builds and flash history.
 BOARD_ALIASES = {"ostb-echoear-2st": "echoear"}
-CHAT_BOARDS = ("k10", "s3", "s3n", "s3-18", "s3-216", "s3-206", "rlcd42", "185b", "185c", "rlcd42-extra", "143c", "143", "146", "lilygo175", "aipi", "atk-box", "atk-box2", "box3", "sticks3", "watcher", "stopwatch", "triviapod", "l2", "xiao147", "cores3", "cores3lite", "stackchan", "crowpanel-43", "core2", "fnk0104b", "jc3248w535", "lcd7", "lcd128", "lcd349", "spotpear", "vn183", "echoear", "esp-vocat-1.2", "p4lcd35", "rorolee", "lcd19", "smartring-plus", "s3lcd35", "wg1200", "opengnd-sku01")
+CHAT_BOARDS = ("k10", "s3", "s3n", "s3-18", "s3-216", "s3-206", "rlcd42", "rlcd42-extra", "185b", "185c", "143c", "143", "146", "lilygo175", "aipi", "atk-box", "atk-box2", "box3", "sticks3", "watcher", "stopwatch", "triviapod", "l2", "xiao147", "cores3", "cores3lite", "stackchan", "crowpanel-43", "core2", "fnk0104b", "jc3248w535", "lcd7", "lcd128", "lcd349", "spotpear", "vn183", "echoear", "esp-vocat-1.2", "p4lcd35", "rorolee", "lcd19", "smartring-plus", "s3lcd35", "wg1200", "opengnd-sku01")
 # A board.sh case line: alias) profile=...; ...;;
 BOARD_LINE = re.compile(r"^\s*([\w.-]+)\)\s+profile=([\w.-]+);([^\n]*?);;", re.M)
 
@@ -167,10 +167,12 @@ def read_board_sh(path, mtime_ns):
         gadget = re.search(r"\bgadget=1\b", rest)
         overlays = ["sdkconfig.defaults", "devices/sdkconfig.muse", f"devices/sdkconfig.muse-{profile}"]
         overlays += [f"devices/sdkconfig.muse-{profile}-gadget"] if gadget else []
+        if alias == "rlcd42-extra":
+            overlays.append("devices/sdkconfig.muse-wakeword")
         if extra:
             overlays += [f"devices/sdkconfig.muse-{extra.group(1)}",
                          f"devices/sdkconfig.muse-{profile}-{extra.group(1)}"]
-        out[alias] = (profile, f"build-muse-{profile}{'-selftest' if extra and extra.group(1) == 'rlcd-selftest' else '-ble' if extra else '-gadget' if gadget else ''}", overlays)
+        out[alias] = (profile, f"build-muse-{profile}{'-ble' if extra else '-gadget' if gadget else ''}", overlays)
     return out
 
 

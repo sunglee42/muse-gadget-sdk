@@ -307,7 +307,6 @@ board's 12-LED ring, which the XVF3800 drives over I2C.
 | Waveshare ESP32-S3-Touch-AMOLED-1.75C | UI, push-to-talk, settings, images | see [`AGENTS.md`](AGENTS.md#boards-with-the-full-ui-by-hand) |
 | Waveshare ESP32-S3-Touch-AMOLED-1.75 | UI, push-to-talk, settings, images | see [`AGENTS.md`](AGENTS.md#boards-with-the-full-ui-by-hand) |
 | Waveshare ESP32-S3-Touch-LCD-1.85B | UI, touch, settings; push-to-talk and images (unverified) | `tools/muse/board.sh build 185b` |
-| Waveshare ESP32-S3-RLCD-4.2 (experimental) | UI, KEY push-to-talk, text replies; monochrome, no touch | `tools/muse/board.sh build rlcd42-extra` |
 | Waveshare ESP32-S3-Touch-LCD-1.85C | UI, touch, push-to-talk, settings, images | `tools/muse/board.sh build 185c` |
 | Waveshare ESP32-S3-Touch-LCD-1.9 | UI, touch, push-to-talk, settings, images (unverified) | see [`AGENTS.md`](AGENTS.md#boards-with-the-full-ui-by-hand) |
 | Waveshare ESP32-S3-Touch-AMOLED-2.16 | UI, push-to-talk, settings, images | see [`AGENTS.md`](AGENTS.md#boards-with-the-full-ui-by-hand) |
@@ -358,6 +357,7 @@ board's 12-LED ring, which the XVF3800 drives over I2C.
 | WeatherXM WG1200 | 4" 480×480 touch UI, text replies, buzzer, BMP390 + SX1262 LoRa weather sensors, images, dual-boot | [WG1200 setup](devices/wxm-wg1200.md), `tools/muse/board.sh build wg1200` |
 | OpenGND S1 | UI, touch, knob push-to-talk, volume crown, battery | `tools/muse/board.sh build opengnd-sku01` |
 | Waveshare ESP32-S3-RLCD-4.2 | UI on a 4.2" reflective LCD, BOOT push-to-talk, musegadgets BLE audio; voice unverified | `tools/muse/board.sh build rlcd42` |
+| Waveshare ESP32-S3-RLCD-4.2 (standalone) | UI, KEY push-to-talk, live calls and wake word; monochrome, no touch | `tools/muse/board.sh build rlcd42-extra` |
 
 See [`devices/`](devices) for each board's hardware, features, and product
 page.

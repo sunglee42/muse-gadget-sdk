@@ -35,10 +35,9 @@ CONFIG_LV_DEF_REFR_PERIOD=100
 CONFIG_MUSE_CJK_FONT=y
 CONFIG_MUSE_CJK_FONT_NOTO=n
 CONFIG_MUSE_DEFAULT_VOLUME=35
-# First version: USB power, push-to-talk, text replies. No voice call/AEC.
-CONFIG_MUSE_REALTIME_VOICE=n
+# USB-powered standalone voice assistant.
+CONFIG_MUSE_REALTIME_VOICE=y
 CONFIG_MUSE_VOICE_NOTE_TOGGLE=n
-CONFIG_MUSE_WAKEWORD_ENABLE=n
 CONFIG_MUSE_VIDEO=n
 CONFIG_HOMEHUB_OTA_ENABLED=n
 # Add the SDK token locally after flashing (web flasher Device settings),

@@ -12,21 +12,21 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-PROFILE = 'rlcd42-extra'
+PROFILE = 'waveshare-s3-rlcd42-extra'
 
 
-def build_dir(stage):
-    return ROOT / ('build-muse-' + PROFILE + ('' if stage == 'muse' else '-' + stage))
+def build_dir():
+    return ROOT / ('build-muse-' + PROFILE)
 
 
-def idf_command(stage):
+def idf_command():
     idf = Path(os.environ.get('IDF_PATH', '')) / 'tools' / 'idf.py'
     if not idf.is_file():
         raise RuntimeError('Open an ESP-IDF v6.0.3 terminal first (IDF_PATH is missing).')
     version = subprocess.check_output([sys.executable, str(idf), '--version'], text=True)
     if not re.search(r'\bv6\.0\.3(?:\s|$)', version):
         raise RuntimeError('This SDK requires ESP-IDF v6.0.3; found ' + version.strip())
-    build = build_dir(stage)
+    build = build_dir()
     return [sys.executable, str(idf), '-B', str(build), '-DIDF_TARGET=esp32s3',
             '-DSDKCONFIG=' + str(build / 'sdkconfig')]
 
@@ -35,23 +35,20 @@ def run(cmd):
     subprocess.run(cmd, cwd=ROOT, check=True)
 
 
-def validate_image(stage):
-    build = build_dir(stage)
+def validate_image():
+    build = build_dir()
     config = build / 'sdkconfig'
     if not config.is_file() or not (build / 'muse-gadget.bin').is_file():
-        raise RuntimeError('No built image. Build the selected stage successfully first.')
+        raise RuntimeError('No built image. Build the firmware successfully first.')
     text = config.read_text(encoding='utf-8')
     required = ['CONFIG_IDF_TARGET="esp32s3"',
                 'CONFIG_MUSE_RLCD42_EXTRA=y',
                 'CONFIG_ESPTOOLPY_FLASHSIZE="16MB"']
     if any(line not in text.splitlines() for line in required):
         raise RuntimeError('The build is not the RLCD-4.2 16 MB S3 profile.')
-    if stage == 'voice' and not all(option in text.splitlines() for option in (
+    if not all(option in text.splitlines() for option in (
             'CONFIG_MUSE_WAKEWORD_ENABLE=y', 'CONFIG_MUSE_REALTIME_VOICE=y')):
         raise RuntimeError('The voice build must enable wake word and realtime calls.')
-    selftest = 'CONFIG_MUSE_RLCD_SELFTEST=y' in text.splitlines()
-    if selftest != (stage == 'selftest'):
-        raise RuntimeError('Wrong test/application image; rebuild in a fresh directory.')
 
 
 def backup(port):
@@ -100,7 +97,6 @@ def set_token(port):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['build', 'flash', 'backup', 'monitor', 'set-token'])
-    parser.add_argument('--stage', choices=['selftest', 'muse', 'voice'], default='selftest')
     parser.add_argument('--port', help='Windows COM port, e.g. COM5')
     args = parser.parse_args()
     if args.action != 'build' and not args.port:
@@ -110,17 +106,13 @@ def main():
     elif args.action == 'backup':
         backup(args.port)
     else:
-        cmd = idf_command(args.stage)
+        cmd = idf_command()
         if args.action == 'build':
             overlays = ['sdkconfig.defaults', 'devices/sdkconfig.muse',
-                        'devices/sdkconfig.muse-' + PROFILE]
-            if args.stage == 'selftest':
-                overlays.append('devices/sdkconfig.muse-rlcd-selftest')
-            if args.stage == 'voice':
-                overlays.extend(['devices/sdkconfig.muse-wakeword', 'devices/sdkconfig.rlcd42-voice'])
+                        'devices/sdkconfig.muse-' + PROFILE, 'devices/sdkconfig.muse-wakeword']
             run(cmd + ['-DSDKCONFIG_DEFAULTS=' + ';'.join(overlays), 'build'])
         elif args.action == 'flash':
-            validate_image(args.stage)
+            validate_image()
             backup(args.port)  # Abort on a failed backup; never erase-flash first.
             run(cmd + ['-p', args.port, 'flash'])
         elif args.action == 'monitor':

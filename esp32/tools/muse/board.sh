@@ -14,7 +14,7 @@
 # limitations under the License.
 
 # Build or flash Home Link for one board, or print its build directory (dir):
-#   tools/muse/board.sh build|flash|dir <k10|s3|s3-gadget|s3-video|s3n|s3-18|s3-216|s3-206|rlcd42|185b|185c|rlcd42-extra|rlcd42-extra-test|143c|143|146|lilygo175|mosaico|mosaico-video|aipi|atk-box|atk-box2|box3|c6|c6-206|c6ble|watcher|watcher-gadget|watcher-video|sticks3|crowpanel-43|plus2|cardputer-adv|atoms3|stopwatch|stopwatch-video|triviapod|l2|xiao147|cores3|cores3lite|stackchan|core2|fnk0104b|jc3248w535|lcd7|lcd128|lcd349|spotpear|vn183|ai-passport|ostb-echoear-2st|echoear|esp-vocat-1.2|p4lcd35|rorolee|lcd19|smartring-plus|s3lcd35|wg1200|opengnd-sku01> [serial|port]
+#   tools/muse/board.sh build|flash|dir <k10|s3|s3-gadget|s3-video|s3n|s3-18|s3-216|s3-206|rlcd42|rlcd42-extra|185b|185c|143c|143|146|lilygo175|mosaico|mosaico-video|aipi|atk-box|atk-box2|box3|c6|c6-206|c6ble|watcher|watcher-gadget|watcher-video|sticks3|crowpanel-43|plus2|cardputer-adv|atoms3|stopwatch|stopwatch-video|triviapod|l2|xiao147|cores3|cores3lite|stackchan|core2|fnk0104b|jc3248w535|lcd7|lcd128|lcd349|spotpear|vn183|ai-passport|ostb-echoear-2st|echoear|esp-vocat-1.2|p4lcd35|rorolee|lcd19|smartring-plus|s3lcd35|wg1200|opengnd-sku01> [serial|port]
 # Logs: muse_build.log and muse_flash.log in the build directory. flash finds
 # the board's port by its USB device (tools/muse/ports.py); with several of a
 # kind attached, pass the one's USB serial number (the MAC on native USB) or its
@@ -41,7 +41,7 @@
 # ESP-Iris System Update bundle, never esptool (devices/README.md).
 set -uo pipefail
 umask 077   # build outputs, logs and images hold the SDK token: private
-cmd=${1:?build|flash|dir}; board=${2:?k10|s3|s3-gadget|s3-video|s3n|s3-18|s3-216|s3-206|rlcd42|185b|185c|rlcd42-extra|rlcd42-extra-test|143c|143|146|lilygo175|mosaico|mosaico-video|aipi|atk-box|atk-box2|box3|c6|c6-206|c6ble|watcher|watcher-gadget|watcher-video|sticks3|crowpanel-43|plus2|cardputer-adv|atoms3|stopwatch|stopwatch-video|triviapod|l2|xiao147|cores3|cores3lite|stackchan|core2|fnk0104b|jc3248w535|lcd7|lcd128|lcd349|spotpear|vn183|ai-passport|ostb-echoear-2st|echoear|esp-vocat-1.2|p4lcd35|rorolee|lcd19|smartring-plus|s3lcd35|wg1200|opengnd-sku01}
+cmd=${1:?build|flash|dir}; board=${2:?k10|s3|s3-gadget|s3-video|s3n|s3-18|s3-216|s3-206|rlcd42|rlcd42-extra|185b|185c|143c|143|146|lilygo175|mosaico|mosaico-video|aipi|atk-box|atk-box2|box3|c6|c6-206|c6ble|watcher|watcher-gadget|watcher-video|sticks3|crowpanel-43|plus2|cardputer-adv|atoms3|stopwatch|stopwatch-video|triviapod|l2|xiao147|cores3|cores3lite|stackchan|core2|fnk0104b|jc3248w535|lcd7|lcd128|lcd349|spotpear|vn183|ai-passport|ostb-echoear-2st|echoear|esp-vocat-1.2|p4lcd35|rorolee|lcd19|smartring-plus|s3lcd35|wg1200|opengnd-sku01}
 root=$(cd "$(dirname "$0")/../.." && pwd)
 case $board in
     s3)      profile=waveshare-s3-175c;    target=esp32s3 ;;
@@ -53,9 +53,8 @@ case $board in
     s3-216)  profile=waveshare-s3-216;     target=esp32s3 ;;
     s3-206)  profile=waveshare-s3-206;     target=esp32s3 ;;
     rlcd42)  profile=waveshare-s3-rlcd42;  target=esp32s3 ;;
+    rlcd42-extra) profile=waveshare-s3-rlcd42-extra; target=esp32s3 ;;
     185b)    profile=waveshare-s3-185b;    target=esp32s3 ;;
-    rlcd42-extra) profile=rlcd42-extra; target=esp32s3 ;;
-    rlcd42-extra-test) profile=rlcd42-extra; target=esp32s3; extra=rlcd-selftest ;;
     185c)    profile=waveshare-s3-185c;    target=esp32s3 ;;
     143c)    profile=waveshare-s3-143c;    target=esp32s3 ;;
     143)     profile=waveshare-s3-143;     target=esp32s3 ;;
@@ -143,14 +142,12 @@ fi
 [ "$cmd" = dir ] || command -v idf.py >/dev/null 2>&1 || { echo "idf.py not found; activate ESP-IDF v6.0.3 first" >&2; exit 1; }
 cd "$root"
 if [ -n "${extra:-}" ]; then
-    case "$extra" in
-        rlcd-selftest) B=build-muse-$profile-selftest ;;
-        *) B=build-muse-$profile-ble ;;
-    esac
+    B=build-muse-$profile-ble
 else
     B=build-muse-$profile${gadget:+-gadget}
 fi
 defaults="sdkconfig.defaults;devices/sdkconfig.muse;devices/sdkconfig.muse-$profile${gadget:+;devices/sdkconfig.muse-$profile-gadget}${extra:+;devices/sdkconfig.muse-$extra}"
+[ "$board" = rlcd42-extra ] && defaults="$defaults;devices/sdkconfig.muse-wakeword"
 # A board's own settings for one extra profile, when it has them
 # (devices/sdkconfig.muse-sensecap-watcher-video-ble: watcher-video only).
 [ -n "${extra:-}" ] && [ -f "devices/sdkconfig.muse-$profile-$extra" ] && defaults="$defaults;devices/sdkconfig.muse-$profile-$extra"

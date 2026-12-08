@@ -18,19 +18,19 @@ class FlashGuard(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             with patch.object(tool, 'ROOT', root):
-                build = tool.build_dir('muse')
+                build = tool.build_dir()
                 build.mkdir()
                 (build / 'muse-gadget.bin').write_bytes(b'test')
                 config = build / 'sdkconfig'
                 config.write_text('CONFIG_IDF_TARGET="esp32c5"\n')
                 with self.assertRaises(RuntimeError):
-                    tool.validate_image('muse')
+                    tool.validate_image()
                 config.write_text('CONFIG_IDF_TARGET="esp32s3"\n'
-                                  'CONFIG_MUSE_BOARD_WAVESHARE_S3_RLCD_42=y\n'
+                                  'CONFIG_MUSE_RLCD42_EXTRA=y\n'
                                   'CONFIG_ESPTOOLPY_FLASHSIZE="16MB"\n'
-                                  'CONFIG_MUSE_RLCD_SELFTEST=y\n')
+                                  'CONFIG_MUSE_WAKEWORD_ENABLE=y\n')
                 with self.assertRaises(RuntimeError):
-                    tool.validate_image('muse')
+                    tool.validate_image()
 
     def test_failed_backup_never_flashes(self):
         with patch.object(sys, 'argv', ['rlcd42.py', 'flash', '--port', 'COM5']), \

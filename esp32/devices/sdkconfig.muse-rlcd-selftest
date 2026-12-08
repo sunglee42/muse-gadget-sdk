@@ -1,3 +1,0 @@
-# SPDX-License-Identifier: Apache-2.0
-# Isolated offline hardware test, after the RLCD board overlay.
-CONFIG_MUSE_RLCD_SELFTEST=y

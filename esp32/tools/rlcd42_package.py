@@ -10,9 +10,9 @@ import zipfile
 from rlcd42 import ROOT, build_dir, validate_image
 
 
-def package(stage):
-    validate_image(stage)
-    build = build_dir(stage).resolve()
+def package():
+    validate_image()
+    build = build_dir().resolve()
     config = (build / 'sdkconfig').read_text(encoding='utf-8')
     token = next((line.split('=', 1)[1].strip() for line in config.splitlines()
                   if line.startswith('CONFIG_GADGET_SDK_TOKEN=')), '""')
@@ -26,7 +26,7 @@ def package(stage):
     if settings['flash_size'] not in ('keep', '16MB'):
         raise RuntimeError('Expected a 16 MB flash image.')
     payload = {}
-    manifest = {'board': 'ESP32-S3-RLCD-4.2', 'stage': stage, 'chip': 'esp32s3', 'files': []}
+    manifest = {'board': 'ESP32-S3-RLCD-4.2', 'stage': 'voice', 'chip': 'esp32s3', 'files': []}
     offsets = []
     for address, relative in sorted(files.items(), key=lambda item: int(item[0], 0)):
         source = (build / relative).resolve()
@@ -48,7 +48,7 @@ def package(stage):
                '--flash-freq', settings['flash_freq'], '--flash-size', settings['flash_size']]
     for file in manifest['files']:
         command.extend([file['offset'], '"' + file['path'] + '"'])
-    instructions = f'''RLCD-4.2 {stage} firmware (hardware validation pending)
+    instructions = f'''RLCD-4.2 firmware
 
 Windows: extract this whole ZIP and open a terminal in the extracted folder.
 Install Python 3, then run:
@@ -62,28 +62,19 @@ Do not continue if backup fails. Keep this file private; it can contain credenti
 Flash (do not erase-flash first):
   {' '.join(command)}
 
-selftest: BOOT plays a tone; hold KEY for up to 3 seconds to record, release to play.
-muse: configure the token locally, pair in the Muse app, then hold KEY to talk.
-The Muse image displays text replies; automatic spoken answers are not added.
-The bundle has no SDK token. For the Muse image only:
-  python rlcd42.py set-token --port COM5
-
-Read Windows-README.md for the complete staged procedure and limitations.
-'''
-    if stage == 'voice':
-        instructions = instructions[:instructions.index('selftest:')] + """Voice firmware: pair as usual. Turn the speaker on under Sound.
+Voice firmware: pair as usual. Turn the speaker on under Sound.
 Tap KEY for a live voice call, tap again to hang up. Hold KEY to send a voice note.
 Enable Sound > Wake word, then say Hey Muse and wait for the call to connect before speaking.
 Live calls need Muse server support. When calls are not ready, wake starts a voice note.
 For first-time pairing, run: python rlcd42.py set-token --port COM5
-"""
+'''
     payload['FLASH-WINDOWS.txt'] = instructions.encode('utf-8')
     payload['firmware.json'] = json.dumps(manifest, indent=2).encode('utf-8')
     payload['Windows-README.md'] = (ROOT / 'devices/waveshare-s3-rlcd-42.md').read_bytes()
     payload['rlcd42.py'] = (ROOT / 'tools/rlcd42.py').read_bytes()
     out_dir = ROOT / 'rlcd-dist'
     out_dir.mkdir(exist_ok=True)
-    dest = out_dir / f'rlcd42-extra-{stage}.zip'
+    dest = out_dir / 'rlcd42-extra.zip'
     with zipfile.ZipFile(dest, 'w', zipfile.ZIP_DEFLATED) as archive:
         for name, data in payload.items():
             archive.writestr(name, data)
@@ -93,5 +84,5 @@ For first-time pairing, run: python rlcd42.py set-token --port COM5
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--stage', choices=['selftest', 'muse', 'voice'], required=True)
-    package(parser.parse_args().stage)
+    parser.parse_args()
+    package()
