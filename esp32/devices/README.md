@@ -1488,3 +1488,13 @@ tools/muse/board.sh flash opengnd-sku01 PORT
 ```
 
 Restore with `write-flash 0 "$BK/opengnd-s1-backup.bin"`.
+
+## Waveshare ESP32-S3-RLCD-4.2 (experimental)
+
+| Hardware | Features | Build |
+|---|---|---|
+| [ESP32-S3-RLCD-4.2](https://docs.waveshare.com/ESP32-S3-RLCD-4.2), N16R8 | 400×300 monochrome ST7305, no touch; KEY push-to-talk, BOOT menu; ES8311 speaker and ES7210 mic; USB-powered | `tools/muse/board.sh build rlcd42-extra` |
+
+[Bring-up and staged testing](waveshare-s3-rlcd-42.md). Hardware validation is
+pending. RTC, SHTC3, battery gauge and SD are not exposed. Offline hardware
+test: `tools/muse/board.sh build rlcd42-extra-test`.

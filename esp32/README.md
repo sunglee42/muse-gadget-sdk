@@ -307,6 +307,7 @@ board's 12-LED ring, which the XVF3800 drives over I2C.
 | Waveshare ESP32-S3-Touch-AMOLED-1.75C | UI, push-to-talk, settings, images | see [`AGENTS.md`](AGENTS.md#boards-with-the-full-ui-by-hand) |
 | Waveshare ESP32-S3-Touch-AMOLED-1.75 | UI, push-to-talk, settings, images | see [`AGENTS.md`](AGENTS.md#boards-with-the-full-ui-by-hand) |
 | Waveshare ESP32-S3-Touch-LCD-1.85B | UI, touch, settings; push-to-talk and images (unverified) | `tools/muse/board.sh build 185b` |
+| Waveshare ESP32-S3-RLCD-4.2 (experimental) | UI, KEY push-to-talk, text replies; monochrome, no touch | `tools/muse/board.sh build rlcd42-extra` |
 | Waveshare ESP32-S3-Touch-LCD-1.85C | UI, touch, push-to-talk, settings, images | `tools/muse/board.sh build 185c` |
 | Waveshare ESP32-S3-Touch-LCD-1.9 | UI, touch, push-to-talk, settings, images (unverified) | see [`AGENTS.md`](AGENTS.md#boards-with-the-full-ui-by-hand) |
 | Waveshare ESP32-S3-Touch-AMOLED-2.16 | UI, push-to-talk, settings, images | see [`AGENTS.md`](AGENTS.md#boards-with-the-full-ui-by-hand) |

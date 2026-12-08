@@ -36,6 +36,9 @@
 
 #include "driver/i2c_master.h"
 #include "driver/i2s_std.h"
+#if CONFIG_MUSE_RLCD42_EXTRA
+#include "driver/i2s_tdm.h"
+#endif
 #include "driver/spi_master.h"
 #include "esp_check.h"
 #include "esp_codec_dev_defaults.h"
@@ -76,6 +79,10 @@ static esp_lcd_panel_io_handle_t s_io;
 static uint8_t *s_fb;
 static i2c_master_bus_handle_t s_i2c;
 static muse_gpio_button_t s_boot;
+#if CONFIG_MUSE_RLCD42_EXTRA
+#define TALK_GPIO GPIO_NUM_18
+static muse_gpio_button_t s_talk;
+#endif
 static SemaphoreHandle_t s_lv_lock;
 static SemaphoreHandle_t s_started;
 static lv_display_t *s_display;
@@ -244,6 +251,10 @@ static esp_err_t init(void)
 {
     ESP_RETURN_ON_ERROR(muse_gpio_button_init(&s_boot, GPIO_NUM_0), TAG, "BOOT button");
     s_boot.pressed = gpio_get_level(GPIO_NUM_0) == 0;
+#if CONFIG_MUSE_RLCD42_EXTRA
+    ESP_RETURN_ON_ERROR(muse_gpio_button_init(&s_talk, TALK_GPIO), TAG, "KEY button");
+    s_talk.pressed = gpio_get_level(TALK_GPIO) == 0;
+#endif
     const i2c_master_bus_config_t bus = {
         .i2c_port = I2C_NUM_0,
         .sda_io_num = 13,
@@ -267,6 +278,24 @@ static esp_err_t audio_init(esp_codec_dev_handle_t *spk, esp_codec_dev_handle_t 
     i2s_chan_handle_t tx, rx;
     i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
     chan_cfg.auto_clear = true;
+#if CONFIG_MUSE_RLCD42_EXTRA
+    ESP_RETURN_ON_ERROR(i2s_new_channel(&chan_cfg, &tx, &rx), TAG, "i2s chan");
+    i2s_tdm_config_t tdm_cfg = {
+        .clk_cfg = I2S_TDM_CLK_DEFAULT_CONFIG(MUSE_AUDIO_RATE),
+        .slot_cfg = I2S_TDM_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO,
+            I2S_TDM_SLOT0 | I2S_TDM_SLOT1 | I2S_TDM_SLOT2 | I2S_TDM_SLOT3),
+        .gpio_cfg = {
+            .mclk = I2S_MCLK,
+            .bclk = I2S_BCLK,
+            .ws = I2S_WS,
+            .dout = I2S_DOUT,
+            .din = I2S_DIN,
+        },
+    };
+    tdm_cfg.slot_cfg.total_slot = 4;
+    ESP_RETURN_ON_ERROR(i2s_channel_init_tdm_mode(tx, &tdm_cfg), TAG, "i2s tx");
+    ESP_RETURN_ON_ERROR(i2s_channel_init_tdm_mode(rx, &tdm_cfg), TAG, "i2s rx");
+#else
     chan_cfg.dma_desc_num = MUSE_AUDIO_DMA_LIVE_DESC;
     chan_cfg.dma_frame_num = MUSE_AUDIO_DMA_LIVE_FRAMES;
     ESP_RETURN_ON_ERROR(i2s_new_channel(&chan_cfg, &tx, &rx), TAG, "i2s channel");
@@ -283,7 +312,10 @@ static esp_err_t audio_init(esp_codec_dev_handle_t *spk, esp_codec_dev_handle_t 
     };
     ESP_RETURN_ON_ERROR(i2s_channel_init_std_mode(tx, &std_cfg), TAG, "i2s tx");
     ESP_RETURN_ON_ERROR(i2s_channel_init_std_mode(rx, &std_cfg), TAG, "i2s rx");
+#endif
+#if !CONFIG_MUSE_RLCD42_EXTRA
     muse_audio_attach_tx(tx);   /* a barge-in clears its DMA (muse_audio_tx.h); before enable, or ESP-IDF refuses */
+#endif
     ESP_RETURN_ON_ERROR(i2s_channel_enable(tx), TAG, "i2s tx on");
     ESP_RETURN_ON_ERROR(i2s_channel_enable(rx), TAG, "i2s rx on");
 
@@ -302,13 +334,21 @@ static esp_err_t audio_init(esp_codec_dev_handle_t *spk, esp_codec_dev_handle_t 
         .codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC,
         .pa_pin = PA_GPIO,
         .use_mclk = true,
+#if CONFIG_MUSE_RLCD42_EXTRA
+        .hw_gain.pa_gain = 6,
+#else
         .hw_gain = { .pa_voltage = 5.0, .codec_dac_voltage = 3.3 },
+#endif
     };
     const audio_codec_if_t *es8311 = es8311_codec_new(&es8311_cfg);
     ESP_RETURN_ON_FALSE(es8311, ESP_FAIL, TAG, "ES8311 not responding");
     es7210_codec_cfg_t es7210_cfg = {
         .ctrl_if = mic_ctrl,
-        .mic_selected = ES7210_SEL_MIC1 | ES7210_SEL_MIC3,
+        .mic_selected = ES7210_SEL_MIC1 | ES7210_SEL_MIC3
+#if CONFIG_MUSE_RLCD42_EXTRA
+                        | ES7210_SEL_MIC2 | ES7210_SEL_MIC4
+#endif
+                        ,
     };
     const audio_codec_if_t *es7210 = es7210_codec_new(&es7210_cfg);
     ESP_RETURN_ON_FALSE(es7210, ESP_FAIL, TAG, "ES7210 not responding");
@@ -328,14 +368,28 @@ static void set_brightness(int pct)
 
 static unsigned poll_buttons(void)
 {
+#if CONFIG_MUSE_RLCD42_EXTRA
+    return muse_gpio_button_poll(&s_talk) | (muse_gpio_button_poll(&s_boot) << 2);
+#else
     return muse_gpio_button_poll(&s_boot);
+#endif
 }
 
-/* The SAFE key (muse_board_t.safe_key: the way into and out of SAFE, and
- * setup mode on this talk-key-only board): BOOT (GPIO0, the talk key), read raw. */
+#if CONFIG_MUSE_RLCD42_EXTRA
+static void wait_buttons(int ms)
+{
+    muse_gpio_buttons_wait((muse_gpio_button_t *const[]){&s_talk, &s_boot}, 2, ms);
+}
+#endif
+
+/* Read the profile's talk key directly during setup and SAFE recovery. */
 static bool safe_key(void)
 {
+#if CONFIG_MUSE_RLCD42_EXTRA
+    return muse_gpio_safe_key(TALK_GPIO, true);
+#else
     return muse_gpio_safe_key(GPIO_NUM_0, true);
+#endif
 }
 
 static const muse_board_t s_board = {
@@ -343,9 +397,17 @@ static const muse_board_t s_board = {
     .width = LCD_H_RES,
     .height = LCD_V_RES,
     .diagonal_in = 4.2f,
+#if CONFIG_MUSE_RLCD42_EXTRA
+    .talk_button = "KEY",
+    .aux_button = "BOOT",
+    .talk_hint = { LV_ALIGN_BOTTOM_LEFT, 12, -12 },
+    .aux_hint = { LV_ALIGN_BOTTOM_RIGHT, -12, -12 },
+    .frame_ms = 100,
+#else
     .talk_button = "boot",
     .talk_hint = { LV_ALIGN_BOTTOM_MID, 0, -8 },
     .frame_ms = 50,
+#endif
     .init = init,
     .safe_key = safe_key,
     .display_start = display_start,
@@ -353,14 +415,101 @@ static const muse_board_t s_board = {
     .display_unlock = display_unlock,
     .set_brightness = set_brightness,
     .audio_init = audio_init,
+#if !CONFIG_MUSE_RLCD42_EXTRA
     .i2s_dma_desc = MUSE_AUDIO_DMA_LIVE_DESC,   /* the channels as audio_init makes them */
     .i2s_dma_frames = MUSE_AUDIO_DMA_LIVE_FRAMES,
     .i2s_ready_at_init = true,   /* audio_init: 16-bit stereo, the DMA sizes above, as muse_audio opens */
+#endif
     .mic_slot = 0,
     .poll_buttons = poll_buttons,
+#if CONFIG_MUSE_RLCD42_EXTRA
+    .wait_buttons = wait_buttons,
+#endif
 };
 
 const muse_board_t *muse_board_get(void)
 {
     return &s_board;
 }
+
+#if CONFIG_MUSE_RLCD_SELFTEST
+#include <math.h>
+#include <stdio.h>
+static lv_obj_t *s_test_label;
+static void test_status(const char *text)
+{
+    ESP_LOGI(TAG, "%s", text);
+    display_lock(-1);
+    lv_label_set_text(s_test_label, text);
+    display_unlock();
+}
+
+/* Isolated from Muse/radios: recording exists only while KEY is held, and
+ * the buffer is erased after playback. No files, tokens or pairing needed. */
+void muse_rlcd_selftest_run(void)
+{
+    ESP_ERROR_CHECK(init());
+    lv_indev_t *touch;
+    ESP_ERROR_CHECK(display_start(&touch) ? ESP_OK : ESP_FAIL);
+    display_lock(-1);
+    lv_obj_t *scr = lv_screen_active();
+    lv_obj_set_style_bg_color(scr, lv_color_white(), 0);
+    s_test_label = lv_label_create(scr);
+    lv_obj_set_width(s_test_label, 360);
+    lv_obj_set_style_text_color(s_test_label, lv_color_black(), 0);
+    lv_obj_center(s_test_label);
+    display_unlock();
+    esp_codec_dev_handle_t spk = NULL, mic = NULL;
+    ESP_ERROR_CHECK(audio_init(&spk, &mic));
+    esp_codec_dev_sample_info_t fmt = {.sample_rate = MUSE_AUDIO_RATE, .channel = 2, .bits_per_sample = 16};
+    ESP_ERROR_CHECK(esp_codec_dev_open(spk, &fmt));
+    ESP_ERROR_CHECK(esp_codec_dev_open(mic, &fmt));
+    ESP_ERROR_CHECK(esp_codec_dev_set_out_vol(spk, 90));
+    ESP_ERROR_CHECK(esp_codec_dev_set_in_gain(mic, 35));
+    enum { FRAMES = 160, MAX_FRAMES = MUSE_AUDIO_RATE * 3 };
+    int16_t *record = heap_caps_calloc(MAX_FRAMES, sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    ESP_ERROR_CHECK(record ? ESP_OK : ESP_ERR_NO_MEM);
+    int16_t stereo[FRAMES * 2];
+    test_status("Muse RLCD audio v2\nHold KEY: record (max 3s)\nRelease: playback\nBOOT: speaker tone\nWi-Fi / BLE OFF");
+    for (;;) {
+        unsigned ev = poll_buttons();
+        if (ev & MUSE_BTN_TALK_PRESS) {
+            test_status("RECORDING\nRelease KEY to play back");
+            size_t count = 0;
+            int peak = 0;
+            /* Drop old DMA frames before measuring this press. */
+            ESP_ERROR_CHECK(esp_codec_dev_read(mic, stereo, sizeof(stereo)));
+            do {
+                ESP_ERROR_CHECK(esp_codec_dev_read(mic, stereo, sizeof(stereo)));
+                for (int i = 0; i < FRAMES; ++i) {
+                    int sample = stereo[2 * i];
+                    record[count++] = sample;
+                    int magnitude = sample < 0 ? -sample : sample;
+                    if (magnitude > peak) peak = magnitude;
+                }
+                ev = poll_buttons();
+            } while (s_talk.pressed && count + FRAMES <= MAX_FRAMES);
+            test_status("PLAYBACK\nMicrophone is not being saved");
+            for (size_t pos = 0; pos < count; pos += FRAMES) {
+                for (int i = 0; i < FRAMES; ++i) stereo[2*i] = stereo[2*i+1] = record[pos+i];
+                ESP_ERROR_CHECK(esp_codec_dev_write(spk, stereo, sizeof(stereo)));
+            }
+            memset(record, 0, MAX_FRAMES * sizeof(int16_t));
+            char result[80];
+            snprintf(result, sizeof(result), "Mic peak: %d / 32768\nHold KEY to repeat", peak);
+            test_status(result);
+        } else if (ev & MUSE_BTN_AUX_PRESS) {
+            test_status("SPEAKER TEST: 440 Hz");
+            for (int pos = 0; pos < MUSE_AUDIO_RATE / 2; pos += FRAMES) {
+                for (int i = 0; i < FRAMES; ++i) {
+                    int16_t v = (int16_t)(6000 * sinf(2 * 3.14159265f * 440 * (pos+i) / MUSE_AUDIO_RATE));
+                    stereo[2*i] = stereo[2*i+1] = v;
+                }
+                ESP_ERROR_CHECK(esp_codec_dev_write(spk, stereo, sizeof(stereo)));
+            }
+            test_status("Done. Hold KEY to record.\nBOOT: speaker tone");
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
+#endif

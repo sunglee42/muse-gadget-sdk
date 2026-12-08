@@ -24,3 +24,7 @@ muse-simulator.ppm
 # Local gadget provisioning and original-device flash backups.
 .sdk-token
 /backups/
+
+# Local full-flash backups contain device credentials.
+esp32/rlcd-backups/
+esp32/rlcd-dist/

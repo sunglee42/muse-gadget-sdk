@@ -2839,6 +2839,17 @@ static void voice_task(void *arg)
 #endif
         muse_wifi_power(MUSE_WIFI_FULL);
 #if CONFIG_MUSE_REALTIME_VOICE
+#if CONFIG_MUSE_RLCD42_EXTRA && CONFIG_MUSE_WAKEWORD_ENABLE
+        /* A detected phrase opens a hands-free call; speech starts after connect. */
+        if (synthetic && muse_voice_call_ready()) {
+            muse_wakeword_turn_ended();
+            pending_down = false;
+            s_press_input_epoch = muse_input_call_epoch();
+            run_call(false, 0);
+            pre_reset();
+            continue;
+        }
+#endif
         if (ptt && !synthetic) {   /* a wake word turn is a voice note, not a call */
             pending_down = false;
             if (muse_voice_call_ready()) run_call(true, wake ? s_pre_fill : 0);

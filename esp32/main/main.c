@@ -99,6 +99,11 @@ __attribute__((constructor)) static void reserve_dma_pool(void) {
 #endif
 
 void app_main(void) {
+#if CONFIG_MUSE_RLCD_SELFTEST
+    extern void muse_rlcd_selftest_run(void);
+    muse_rlcd_selftest_run();
+    return;
+#endif
 #if CONFIG_HOMEHUB_LED_BACKEND_STICKY_SSD1677 || CONFIG_MUSE_BOARD_RETERMINAL_STICKY
     sticky_power_hold();
 #endif
