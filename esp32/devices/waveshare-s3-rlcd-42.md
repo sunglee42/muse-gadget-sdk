@@ -108,6 +108,26 @@ python tools\rlcd42_package.py
 輸出位於 `esp32/rlcd-dist/`。工具會拒絕打包含 SDK token 的 build；因此使用
 裝置端 `set-token`，不要將 token 寫進公開的 build。包內不含 sdkconfig 或備份。
 
+## BLE 語音與 OTA
+
+相容的 Muse Gadgets 用戶端連線並啟用按鍵說話時，長按 KEY 的語音會透過 BLE 交給用戶端。
+Hey Muse 優先請已連線且具備 Muse 通話功能的 BLE 用戶端發起通話，沒有這類用戶端時走 Wi-Fi。
+透過 BLE 接通後，按住 KEY 使用板上的麥克風。
+
+首次升級到支援 BLE OTA 的正式版，請依 `FLASH-WINDOWS.txt` 用 USB 燒錄。
+後續可使用新版 ZIP 內的 `ble-ota.html` 進行藍牙更新。在解壓後的資料夾執行
+`python -m http.server 8000 --bind 127.0.0.1`，用 Windows Chrome 或 Edge 開啟
+`http://localhost:8000/ble-ota.html`。選擇 `rlcd42-extra.mcuboot.bin` 和裝置。
+依裝置畫面確認更新。新韌體寫入另一個 OTA 分區，重新啟動後通過健康檢查才會保留。
+韌體需符合相同板型設定，分區表需有兩個 OTA 分區。
+
+安裝 `tools/requirements-bench.txt` 列出的 Python 套件後，也可從專案的 `esp32` 目錄執行下列命令。先用 `python tools/mg_ble_client.py scan`
+查詢裝置位址，將 `BLE_ADDRESS` 與映像路徑換成實際值。
+
+```powershell
+python tools/mg_ble_client.py --address BLE_ADDRESS dfu --unproven --image rlcd42-extra.mcuboot.bin --test --reset
+```
+
 ## 故障與恢復
 
 - 無 COM 埠：換資料線、USB 埠，檢查裝置管理員。需要時按住 BOOT 再接 USB，

@@ -4,6 +4,8 @@
 import argparse
 import hashlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 import zipfile
 
@@ -68,6 +70,20 @@ Enable Sound > Wake word, then say Hey Muse and wait for the call to connect bef
 Live calls need Muse server support. When calls are not ready, wake starts a voice note.
 For first-time pairing, run: python rlcd42.py set-token --port COM5
 '''
+    if 'CONFIG_MUSE_GADGET_BLE_SMP=y' in config.splitlines():
+        app = build / 'muse-gadget.bin'
+        ota = app.with_suffix('.mcuboot.bin')
+        subprocess.run([sys.executable, str(ROOT / 'tools/muse/mcuboot_wrap.py'),
+                        str(app), str(ota)], check=True)
+        payload['rlcd42-extra.mcuboot.bin'] = ota.read_bytes()
+        for name in ('ble-ota.html', 'ble-ota.mjs'):
+            payload[name] = (ROOT.parent / 'web-flasher' / name).read_bytes()
+        instructions += """
+BLE updates: serve this folder with:
+  python -m http.server 8000 --bind 127.0.0.1
+Open http://localhost:8000/ble-ota.html in Chrome or Edge and choose rlcd42-extra.mcuboot.bin.
+The device must already be running RLCD42 Extra firmware with BLE updates enabled.
+"""
     payload['FLASH-WINDOWS.txt'] = instructions.encode('utf-8')
     payload['firmware.json'] = json.dumps(manifest, indent=2).encode('utf-8')
     payload['Windows-README.md'] = (ROOT / 'devices/waveshare-s3-rlcd-42.md').read_bytes()

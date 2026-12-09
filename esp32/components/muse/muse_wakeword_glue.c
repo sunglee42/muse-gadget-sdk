@@ -43,6 +43,10 @@
 #if CONFIG_MUSE_RLCD42_EXTRA && CONFIG_MUSE_REALTIME_VOICE
 #include "muse_voice_call.h"
 #endif
+#if CONFIG_MUSE_RLCD42_EXTRA && CONFIG_MUSE_GADGET_BLE_LIVE_CALL
+#include "muse_call.h"
+#include "mg_voice.h"
+#endif
 #include "muse_wakeword.h"
 #include "ww_runner.h"
 
@@ -265,7 +269,15 @@ static void tick(const muse_wakeword_input_t *in)
         s_arm_gen = atomic_load(&s_disables);
         muse_state_set_asleep(false);   /* like a talk press: the prompt must be seen */
 #if CONFIG_MUSE_RLCD42_EXTRA && CONFIG_MUSE_REALTIME_VOICE
-        if (muse_voice_call_ready() && !s_up_owed) {
+        bool call_ready = muse_voice_call_ready();
+#if CONFIG_MUSE_GADGET_BLE_LIVE_CALL
+        if (muse_call_active()) {
+            muse_wakeword_core_abort(&s_core);
+            return;
+        }
+        call_ready |= muse_call_available() && mg_voice_route(false) == MG_ROUTE_BLE;
+#endif
+        if (call_ready && !s_up_owed) {
             /* The voice task owns the call. End the local speech detector's
              * armed state so it cannot also post a voice-note turn. */
             muse_wakeword_core_abort(&s_core);

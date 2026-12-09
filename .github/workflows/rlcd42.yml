@@ -7,6 +7,8 @@ on:
     paths:
       - 'esp32/**'
       - '.github/esp32/**'
+      - 'web-flasher/ble-ota.html'
+      - 'web-flasher/ble-ota.mjs'
       - '.github/workflows/rlcd42.yml'
   workflow_dispatch:
 

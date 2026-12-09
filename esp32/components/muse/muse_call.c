@@ -54,6 +54,9 @@
 #include "muse_settings.h"
 #include "muse_state.h"
 #include "muse_ui.h"
+#if CONFIG_MUSE_RLCD42_EXTRA
+#include "muse_voice.h"
+#endif
 #if CONFIG_MUSE_VIDEO
 #include "muse_mic_ring.h"
 #include "muse_video.h"
@@ -83,6 +86,9 @@ static const char *XY_TAG = "muse_touch";
  * (muse_call_lock.h, muse_call_word_*). Written only by compare-and-swap and read in one load, from any task: the BLE
  * worker's client_state and the input and LVGL tasks' starts and ends. */
 static atomic_uint s_call;
+#if CONFIG_MUSE_RLCD42_EXTRA
+static atomic_bool s_wake_call;
+#endif
 static volatile int64_t s_ended_us;   /* when the last call ended (muse_call_ended_within) */
 static volatile int64_t s_live_us;
 /* No answer (30 s) and the connecting backstop (60 s): muse_call_backstop.h. */
@@ -169,6 +175,9 @@ static void set_phase(muse_call_phase_t phase)
                                                   : MUSE_VIDEO_CALL_CALLING);
 #endif
         if (phase == MUSE_CALL_NONE) {
+#if CONFIG_MUSE_RLCD42_EXTRA
+            atomic_store(&s_wake_call, false);
+#endif
             muse_subs_call_end();   /* the subtitles go with the call */
             s_ended_us = now_us();   /* muse_call_ended_within() */
         }
@@ -306,6 +315,9 @@ static void start_call(const char *why, const char *by, const char *detail)
      * that did it, touch(x,y,hold). */
     mg_lct_begin_by(by);
     call_store_unproven(false);   /* the gadget's own call is the owner's: no mark left from a refused unproven one */
+#if CONFIG_MUSE_RLCD42_EXTRA
+    atomic_store(&s_wake_call, !strcmp(why, "wake word"));
+#endif
     set_phase(MUSE_CALL_ASKED);
     muse_state_poke();
     mg_ble_live_call(true);   /* pending until a client answers */
@@ -496,6 +508,11 @@ static void client_state(uint8_t state, bool unproven)
         if (call_phase() != MUSE_CALL_LIVE) {
             s_live_us = now_us();
             set_phase(MUSE_CALL_LIVE);
+#if CONFIG_MUSE_RLCD42_EXTRA
+            if (atomic_exchange(&s_wake_call, false) && volume_now() > 0) {
+                muse_voice_request_chirp();
+            }
+#endif
             if (!muse_call_unproven()) {
                 muse_state_poke();   /* (an unproven call never keeps the screen up) */
             }
@@ -2216,7 +2233,11 @@ bool muse_call_tick(void)
     }
     if (pill) {
         char text[40];
+#if CONFIG_MUSE_RLCD42_EXTRA
+        snprintf(text, sizeof(text), "BLE %d:%02d  Hold KEY", secs / 60, secs % 60);
+#else
         snprintf(text, sizeof(text), LV_SYMBOL_CALL " Live %d:%02d", secs / 60, secs % 60);
+#endif
         if (strcmp(lv_label_get_text(s_pill_lbl), text) != 0) {
             lv_label_set_text(s_pill_lbl, text);
         }

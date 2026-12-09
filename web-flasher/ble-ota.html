@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RLCD42 藍牙韌體更新</title>
+<style>
+  :root { color-scheme: light; font-family: system-ui, sans-serif; color: #172632; background: #edf3f5; }
+  main { max-width: 36rem; margin: 8vh auto; padding: clamp(1rem, 5vw, 2.5rem); background: white; border: 1px solid #bccbd0; border-radius: 16px; }
+  h1 { margin-top: 0; font-size: clamp(1.6rem, 6vw, 2.2rem); }
+  p, label { line-height: 1.65; }
+  label, input, select, progress { display: block; margin-block: .6rem; }
+  input, progress { max-width: 100%; width: 100%; }
+  button, select { font: inherit; padding: .55rem .8rem; border-radius: 6px; }
+  button { color: white; background: #18566a; border: 0; cursor: pointer; margin-block: .6rem; }
+  button:disabled { opacity: .5; cursor: default; }
+  output { display: block; min-height: 3rem; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+  <h1>RLCD42 藍牙韌體更新</h1>
+  <p>適用於已安裝 RLCD42 Extra BLE OTA 韌體的裝置。更新前請接上 USB 電源，並關閉已連線的 Muse 用戶端。</p>
+  <label for="image">選擇正式包內的 <code>rlcd42-extra.mcuboot.bin</code></label>
+  <input type="file" id="image" accept=".bin">
+  <label for="chunk">藍牙傳輸模式</label>
+  <select id="chunk"><option value="180">標準</option><option value="20">相容模式（較慢）</option></select>
+  <button id="update" disabled>選擇裝置並更新</button>
+  <progress id="progress" max="1" value="0" aria-label="韌體傳輸進度"></progress>
+  <output id="status" aria-live="polite">請選擇韌體檔案。</output>
+</main>
+<script type="module">
+import { service, connect, inspect, update } from "./ble-ota.mjs";
+
+const file = document.querySelector("#image"), button = document.querySelector("#update");
+const progress = document.querySelector("#progress"), chunk = document.querySelector("#chunk");
+const output = document.querySelector("#status");
+const status = text => { if (output.textContent !== text) output.textContent = text; };
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+if (!navigator.bluetooth) {
+  status("請用 Windows 的 Chrome 或 Edge 從 HTTPS 或 localhost 開啟本頁。");
+}
+file.onchange = () => {
+  button.disabled = !navigator.bluetooth || !file.files.length;
+  progress.value = 0;
+};
+
+button.onclick = async () => {
+  button.disabled = file.disabled = chunk.disabled = true;
+  progress.value = 0;
+  let device, resetRequested = false;
+  try {
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: "MuseGadget" }, { services: [service] }],
+      optionalServices: [service],
+    });
+    const image = new Uint8Array(await file.files[0].arrayBuffer());
+    const { hash, version } = await inspect(image);
+    status(`正在連線至 ${device.name || "裝置"}，目標版本 ${version}…`);
+    const reconnecting = attempt => status(`藍牙連線中斷，正在重新連線（${attempt}/3）…`);
+    let smp;
+    for (let transfer = 0; ; transfer++) {
+      smp = await connect(device, Number(chunk.value), reconnecting);
+      try {
+        await update(smp, image, hash, status, value => { progress.value = value; });
+        break;
+      } catch (error) {
+        if (device.gatt.connected || transfer >= 2) throw error;
+        reconnecting(transfer + 1);
+        await sleep(1200);
+      }
+    }
+    status("韌體已驗證，正在要求裝置試開機…");
+    resetRequested = true;
+    try {
+      const result = await smp.request(2, 0, 5);
+      const code = result.err?.rc ?? result.rc ?? 0;
+      if (code) {
+        resetRequested = false;
+        throw Error(`裝置拒絕重新啟動（SMP ${code}）`);
+      }
+    } catch (error) {
+      if (device.gatt.connected || !resetRequested) throw error;
+    }
+    device.gatt.disconnect();
+    const deadline = Date.now() + 90000;
+    while (Date.now() < deadline) {
+      await sleep(2300);
+      try {
+        const reconnected = await connect(device, Number(chunk.value));
+        const { images } = await reconnected.request(0, 1, 0);
+        const active = images?.find(slot => slot.active && slot.hash?.length === hash.length &&
+          hash.every((byte, i) => slot.hash[i] === byte));
+        if (active?.confirmed) {
+          status(`版本 ${version} 已啟動並通過健康檢查。`);
+          return;
+        }
+        if (active) status(`版本 ${version} 已啟動，正在等待健康檢查…`);
+      } catch {
+        device.gatt.disconnect();
+      }
+    }
+    status("已安排試開機。網頁未能確認新版本，請到裝置狀態頁查看。");
+  } catch (error) {
+    status(`${error.message}。${resetRequested ? "請到裝置狀態頁確認版本。" : "若傳輸中斷，重新選擇同一裝置和檔案即可重試。"}`);
+  } finally {
+    device?.gatt.disconnect();
+    button.disabled = file.disabled = chunk.disabled = false;
+  }
+};
+</script>
+</body>
+</html>

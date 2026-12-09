@@ -2751,6 +2751,13 @@ static void voice_task(void *arg)
             if (ev.type == MUSE_PTT_WAKE_CALL) {
                 if (ev.epoch == muse_input_call_epoch() && muse_wakeword_turn_wanted(ev.disables) &&
                     !atomic_load(&s_shutdown)) {
+#if CONFIG_MUSE_GADGET_BLE_LIVE_CALL
+                    if (muse_call_active()) continue;
+                    if (muse_call_available() && mg_voice_route(false) == MG_ROUTE_BLE) {
+                        muse_call_start_from("wake word");
+                        continue;
+                    }
+#endif
                     if (muse_voice_call_ready()) {
                         s_press_input_epoch = ev.epoch;
                         s_press_mark = 0;
