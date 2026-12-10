@@ -85,3 +85,10 @@ Check that the console reports VIEWE SmartRing and PSRAM, then check that
 the round UI is centred and taps match their on-screen positions. Enable
 community devices in the Muse app and tap **Confirm** on the ring when the
 pairing prompt appears.
+
+
+The boot log reports `Touch I2C probe` for 0x15 and 0x5a. The firmware
+tries the CST816S driver at 0x15 as in VIEWE's example, or CST9217 if only
+0x5a answers. Check for `Touch ready` and verify the coordinates on the unit.
+If touch is unavailable, the UI still starts. Pairing confirmation on the
+screen requires working touch.

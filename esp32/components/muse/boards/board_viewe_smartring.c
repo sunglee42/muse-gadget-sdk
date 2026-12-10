@@ -15,10 +15,10 @@
  */
 
 /*
- * VIEWE SmartRing: 466x466 CO5300 QSPI AMOLED and CST9217 I2C touch.
+ * VIEWE SmartRing: 466x466 CO5300 QSPI AMOLED and I2C touch.
  * Board wiring: VIEWE SmartRing V1.1 SPEC, sections 2.2 and 2.3, and
  * https://github.com/VIEWESMART/VIEWE-SMARTRING/tree/main/schematic
- * Display and touch reuse the CO5300/CST9217 path of the LilyGO 1.75 board.
+ * The V1.1 spec names CST9217; VIEWE's SmartRing demo uses CST816S at 0x15.
  */
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
@@ -27,6 +27,7 @@
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_co5300.h"
+#include "esp_lcd_touch_cst816s.h"
 #include "esp_lcd_touch_cst9217.h"
 #include "esp_lv_adapter.h"
 #include "freertos/FreeRTOS.h"
@@ -57,10 +58,8 @@ static const char *TAG = "viewe_smartring";
 #define DRAW_BUF_LINES 118
 #define LCD_CHUNK_BYTES (LCD_RES * 8 * 2)
 
-static i2c_master_bus_handle_t s_i2c;
 static esp_lcd_panel_handle_t s_panel;
 static esp_lcd_panel_io_handle_t s_io;
-static esp_lcd_touch_handle_t s_tp;
 
 static esp_err_t init(void)
 {
@@ -72,15 +71,7 @@ static esp_err_t init(void)
     ESP_RETURN_ON_ERROR(gpio_set_level(LCD_VCI_EN, 1), TAG, "panel power on");
     vTaskDelay(pdMS_TO_TICKS(20));
 
-    const i2c_master_bus_config_t i2c_cfg = {
-        .i2c_port = I2C_NUM_0,
-        .sda_io_num = TOUCH_SDA,
-        .scl_io_num = TOUCH_SCL,
-        .clk_source = I2C_CLK_SRC_DEFAULT,
-        .glitch_ignore_cnt = 7,
-        .flags.enable_internal_pullup = true,
-    };
-    return i2c_new_master_bus(&i2c_cfg, &s_i2c);
+    return ESP_OK;
 }
 
 /* The CO5300 needs even-aligned update windows. */
@@ -104,6 +95,93 @@ static void send_sleep(void *sleep)
 {
     const int command = *(const bool *)sleep ? 0x10 : 0x11;
     esp_lcd_panel_io_tx_param(s_io, (0x02 << 24) | (command << 8), NULL, 0);
+}
+
+static lv_indev_t *start_touch(lv_display_t *disp)
+{
+    const i2c_master_bus_config_t i2c_cfg = {
+        .i2c_port = I2C_NUM_0,
+        .sda_io_num = TOUCH_SDA,
+        .scl_io_num = TOUCH_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    i2c_master_bus_handle_t bus;
+    const esp_err_t bus_err = i2c_new_master_bus(&i2c_cfg, &bus);
+    if (bus_err != ESP_OK) {
+        ESP_LOGW(TAG, "Touch I2C bus setup failed: %s", esp_err_to_name(bus_err));
+        return NULL;
+    }
+    const gpio_config_t reset_cfg = {
+        .pin_bit_mask = 1ULL << TOUCH_RST,
+        .mode = GPIO_MODE_OUTPUT,
+    };
+    if (gpio_config(&reset_cfg) != ESP_OK || gpio_set_level(TOUCH_RST, 0) != ESP_OK) {
+        ESP_LOGW(TAG, "Touch reset GPIO setup failed");
+        i2c_del_master_bus(bus);
+        return NULL;
+    }
+    vTaskDelay(pdMS_TO_TICKS(10));
+    if (gpio_set_level(TOUCH_RST, 1) != ESP_OK) {
+        ESP_LOGW(TAG, "Touch reset release failed");
+        i2c_del_master_bus(bus);
+        return NULL;
+    }
+    vTaskDelay(pdMS_TO_TICKS(100));
+
+    const esp_lcd_panel_io_i2c_config_t cst816 = ESP_LCD_TOUCH_IO_I2C_CST816S_CONFIG();
+    const esp_lcd_panel_io_i2c_config_t cst9217 = ESP_LCD_TOUCH_IO_I2C_CST9217_CONFIG();
+    const esp_err_t probe816 = i2c_master_probe(bus, cst816.dev_addr, 50);
+    const esp_err_t probe9217 = i2c_master_probe(bus, cst9217.dev_addr, 50);
+    ESP_LOGI(TAG, "Touch I2C probe 0x%02x: %s, 0x%02x: %s",
+             (unsigned)cst816.dev_addr, esp_err_to_name(probe816),
+             (unsigned)cst9217.dev_addr, esp_err_to_name(probe9217));
+
+    if (probe816 != ESP_OK && probe9217 != ESP_OK) {
+        i2c_del_master_bus(bus);
+        return NULL;
+    }
+    const bool use_cst816 = probe816 == ESP_OK;
+    esp_lcd_panel_io_i2c_config_t io_cfg = use_cst816 ? cst816 : cst9217;
+    io_cfg.scl_speed_hz = 400000;
+    esp_lcd_panel_io_handle_t io;
+    esp_err_t err = esp_lcd_new_panel_io_i2c(bus, &io_cfg, &io);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Touch I2C setup failed: %s", esp_err_to_name(err));
+        i2c_del_master_bus(bus);
+        return NULL;
+    }
+
+    const esp_lcd_touch_config_t tp_cfg = {
+        .x_max = LCD_RES,
+        .y_max = LCD_RES,
+        .rst_gpio_num = GPIO_NUM_NC, /* already reset before probing */
+        .int_gpio_num = TOUCH_INT,
+        .levels.interrupt = 0,
+    };
+    esp_lcd_touch_handle_t tp;
+    err = use_cst816 ? esp_lcd_touch_new_i2c_cst816s(io, &tp_cfg, &tp)
+                     : esp_lcd_touch_new_i2c_cst9217(io, &tp_cfg, &tp);
+    const char *driver = use_cst816 ? "CST816S" : "CST9217";
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "%s init failed: %s", driver, esp_err_to_name(err));
+        esp_lcd_panel_io_del(io);
+        i2c_del_master_bus(bus);
+        return NULL;
+    }
+
+    const esp_lv_adapter_touch_config_t lvgl_cfg = ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(disp, tp);
+    lv_indev_t *indev = esp_lv_adapter_register_touch(&lvgl_cfg);
+    if (!indev) {
+        ESP_LOGW(TAG, "%s LVGL registration failed", driver);
+        esp_lcd_touch_del(tp);
+        esp_lcd_panel_io_del(io);
+        i2c_del_master_bus(bus);
+        return NULL;
+    }
+    ESP_LOGI(TAG, "Touch ready: %s at 0x%02x", driver, (unsigned)io_cfg.dev_addr);
+    return indev;
 }
 
 /* muse_lcd_bands_register takes over the panel IO's color-done callback and,
@@ -165,30 +243,12 @@ static lv_display_t *display_start(lv_indev_t **touch)
     muse_lcd_bands_set_gap(LCD_GAP_X, 0);
     lv_display_add_event_cb(disp, round_area, LV_EVENT_INVALIDATE_AREA, NULL);
 
-    esp_lcd_panel_io_handle_t tp_io;
-    esp_lcd_panel_io_i2c_config_t tp_io_cfg = ESP_LCD_TOUCH_IO_I2C_CST9217_CONFIG();
-    tp_io_cfg.scl_speed_hz = 400000;
-    if (esp_lcd_new_panel_io_i2c(s_i2c, &tp_io_cfg, &tp_io) != ESP_OK) {
-        ESP_LOGE(TAG, "touch io");
-        return NULL;
+    *touch = start_touch(disp);
+    if (!*touch) {
+        ESP_LOGW(TAG, "Touch unavailable; starting display without touch");
     }
-    const esp_lcd_touch_config_t tp_cfg = {
-        .x_max = LCD_RES,
-        .y_max = LCD_RES,
-        .rst_gpio_num = TOUCH_RST,
-        .int_gpio_num = TOUCH_INT,
-        .levels = {
-            .reset = 0,
-            .interrupt = 0,
-        },
-    };
-    if (esp_lcd_touch_new_i2c_cst9217(tp_io, &tp_cfg, &s_tp) != ESP_OK) {
-        ESP_LOGE(TAG, "cst9217 touch");
-        return NULL;
-    }
-    const esp_lv_adapter_touch_config_t tp_lvgl_cfg = ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(disp, s_tp);
-    *touch = esp_lv_adapter_register_touch(&tp_lvgl_cfg);
-    if (!*touch || esp_lv_adapter_start() != ESP_OK) {
+    if (esp_lv_adapter_start() != ESP_OK) {
+        ESP_LOGE(TAG, "LVGL adapter start failed");
         return NULL;
     }
     return disp;

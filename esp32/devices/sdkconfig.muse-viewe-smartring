@@ -45,3 +45,6 @@ CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 # CONFIG_SPIRAM_IGNORE_NOTFOUND is not set
 # Forces Wi-Fi TX buffers static, in internal RAM: 8 (not 16) at 1.6 KB each.
 CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
+
+# VIEWE's 0x15 touch example skips the optional product-ID read.
+CONFIG_ESP_LCD_TOUCH_CST816S_DISABLE_READ_ID=y
