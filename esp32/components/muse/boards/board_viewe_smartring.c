@@ -273,6 +273,12 @@ static void panel_sleep(bool sleep)
     vTaskDelay(pdMS_TO_TICKS(120));   /* settle before the next command */
 }
 
+static unsigned poll_buttons(void)
+{
+    /* This profile uses the touchscreen and exposes no physical keys. */
+    return 0;
+}
+
 static const muse_board_t s_board = {
     .name = "VIEWE SmartRing",
     .width = LCD_RES,
@@ -288,6 +294,7 @@ static const muse_board_t s_board = {
     .display_unlock = esp_lv_adapter_unlock,
     .set_brightness = set_brightness,
     .panel_sleep = panel_sleep,
+    .poll_buttons = poll_buttons,
 };
 
 const muse_board_t *muse_board_get(void)
