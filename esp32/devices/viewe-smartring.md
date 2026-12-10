@@ -1,0 +1,87 @@
+<!--
+Copyright (c) Meta Platforms, Inc. and affiliates.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+
+# VIEWE SmartRing (experimental)
+
+This profile targets the original VIEWE SmartRing with a 1.75-inch 466×466
+CO5300 QSPI AMOLED and CST9217 I²C touch. It uses the ESP32-S3, 16 MB flash,
+8 MB octal PSRAM and native USB Serial/JTAG. Select `smartring` for this hardware.
+The [SmartRing-Plus](viewe-smartring-plus.md) has a different pin map.
+
+The first port covers the Muse display, touch settings and on-screen pairing
+confirmation. The PCM5100A DAC, PDM microphone, IMU and microSD are outside
+this phase. Display positioning, touch orientation and Muse app pairing
+still need device testing. The schematic labels the microphone as PDM, with
+clock on GPIO48 and data on GPIO47. The DAC uses GPIO16 for word select,
+GPIO17 for data, GPIO18 for bit clock, and GPIO15 for XSMT.
+
+The pin map comes from sections 2.2–2.3 of the SmartRing V1.1 specification
+and VIEWE's [schematics](https://github.com/VIEWESMART/VIEWE-SMARTRING/tree/main/schematic).
+The display's column offset follows the panel address window in the
+[SmartRing example](https://github.com/VIEWESMART/VIEWE-SMARTRING/tree/main/examples/esp-idf/lvgl_squareline_port_15_175).
+
+## Build
+
+Activate ESP-IDF v6.0.3 and run from the repository's `esp32` directory.
+
+On Linux or macOS:
+
+```sh
+tools/muse/board.sh build smartring
+```
+
+In an ESP-IDF PowerShell on Windows:
+
+```powershell
+$ringArgs = @(
+    '-B', 'build-muse-viewe-smartring',
+    '-DIDF_TARGET=esp32s3',
+    '-DSDKCONFIG=build-muse-viewe-smartring/sdkconfig',
+    '-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;devices/sdkconfig.muse;devices/sdkconfig.muse-viewe-smartring'
+)
+idf.py @ringArgs build
+```
+
+## First boot and pairing
+
+Save and verify a full 16 MiB factory flash backup before writing the device.
+For a build that will pair, open menuconfig for the SmartRing build directory.
+Set **ESP32 Device SDK > Muse Gadgets SDK token** in the local build configuration.
+
+On Linux or macOS:
+
+```sh
+idf.py -B build-muse-viewe-smartring menuconfig
+```
+
+On Windows:
+
+```powershell
+idf.py @ringArgs menuconfig
+```
+
+On Windows, use the port shown by Device Manager (replace `COM23` if it
+changed):
+
+```powershell
+idf.py @ringArgs -p COM23 flash monitor
+```
+
+The equivalent on Linux/macOS is `tools/muse/board.sh flash smartring`.
+Check that the console reports VIEWE SmartRing and PSRAM, then check that
+the round UI is centred and taps match their on-screen positions. Enable
+community devices in the Muse app and tap **Confirm** on the ring when the
+pairing prompt appears.

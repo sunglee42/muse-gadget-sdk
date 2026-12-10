@@ -138,6 +138,7 @@ BOARDS = {
     "Waveshare ESP32-P4 3.5": "p4lcd35",
     "Deotaland RoRoLee": "rorolee",
     "Waveshare ESP32-S3-Touch-LCD-1.9": "lcd19",
+    "VIEWE SmartRing": "smartring",
     "VIEWE SmartRing-Plus": "smartring-plus",
     "Waveshare ESP32-S3-Touch-LCD-3.5": "s3lcd35",
     "WeatherXM WG1200": "wg1200",
