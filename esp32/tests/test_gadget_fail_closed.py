@@ -58,7 +58,7 @@ class SetUpWithNoKeyFailsClosed(unittest.TestCase):
         # The legacy pair (no marker) is promoted only where there's no proof key to have (setup_boot.h).
         decide = (ROOT / "main" / "setup_boot.h").read_text()
         self.assertIn("return have_wifi && !gadget_proof ? SETUP_BOOT_MARK_COMPLETE : SETUP_BOOT_CLEAR_PARTIAL;", decide)
-        self.assertIn("atomic_load(&s_ota_pending_verify), wifi_skipped, GADGET_PROOF)", APP)
+        self.assertIn("atomic_load(&s_ota_pending_verify), wifi_skipped, GADGET_PROOF,", APP)
         boot = APP[APP.index("    xTaskCreate(ota_verify_task, \"ota_verify\", 4096, NULL, 4, NULL);\n\n    bool setup_complete = config_setup_complete();"):]
         boot = boot[:boot.index("bool skip_boot_scan = false;")]
         clear = boot.index('bool no_proof_key = GADGET_PROOF && setup_complete && config_key_lookup("mg_proof_k") == CONFIG_KEY_NOT_FOUND;')   # a read error never clears
@@ -250,7 +250,11 @@ class AnOwnerChangesCleanupSurvivesACut(unittest.TestCase):
         wifi_commit = provision[provision.index('stop_setup_ble("provision");'):]
         self.assertLess(wifi_commit.index("if (owner_data_restart_owed()) {"),
                         wifi_commit.index("restart_after_setup_reset();"))
-        self.assertEqual(APP.count("owner_change_forget(\""), 4)   # a re-setup's commit, its replay, a first setup's two
+        # A re-setup's commit, its replay, a gadget first setup's; a Wi-Fi first setup's goes through its staged commit
+        # (finish_staged_commit(), which a boot that finds the commit cut short runs too).
+        self.assertEqual(APP.count("owner_change_forget(\""), 3)
+        self.assertIn("if (!owner_change_forget(why, true, false)) return false;",
+                      fn(APP, "static bool finish_staged_commit(const char *why) {"))
         # A first setup's runs on every image: neither call is under a Muse-only #if.
         first = commit[:commit.index("if (!config_mark_setup_complete()) return false;")]
         self.assertIn('if (!resetup && !owner_change_forget("Link setup", true, false)) return false;', first)
@@ -268,10 +272,20 @@ class AnOwnerChangesCleanupSurvivesACut(unittest.TestCase):
         self.assertIn("if (!muse_passcode_platform_save(&s_p.rec)) {\n        if (s_store_failed_ms < 0)", pc)
         self.assertIn("return erased;", fn((ROOT / "main" / "mg_face.c").read_text(), "bool mg_face_forget(const char *why)\n{"))
         run = APP[APP.index("void app_run(void) {"):]
-        recover = 'bool restored = config_reprovision_recover() == CONFIG_RECOVER_RESTORED;'
+        recover = 'bool restored = recover_cut_resetup(&rolled_back);'
         self.assertLess(run.index("bool owner_wipe = wipe_mark != CONFIG_KEY_NOT_FOUND;"), run.index(recover))
-        self.assertLess(run.index("bool rolled_back = config_reprovision_open();"), run.index(recover))
+        # The journal read once (a failed read again), one it can't read counts as open.
+        rc = fn(APP, "static bool recover_cut_resetup(bool *rolled_back) {")
+        self.assertIn("*rolled_back = journal != CONFIG_JOURNAL_CLOSED;", rc)
+        # The cut-short setup's Wi-Fi revert is owed before any recovery can close the journal: an unread one's
+        # (owed, then recovered), and an open one's (put back or owed, then recovered).
+        self.assertLess(rc.index("wifi_known_trial_owe_revert()"), rc.index("config_reprovision_recover()"))
+        self.assertLess(rc.rindex("put_back_cut_resetup_wifi(journal == CONFIG_JOURNAL_OPEN)"),
+                        rc.rindex("config_reprovision_recover()"))
         self.assertIn("if (owner_wipe && !rolled_back) {", run)
+        # The last owner's clips go at boot only once the setup is known committed (its journal closed): a mark
+        # left by a setup that never committed, with recovery pending, never erases the current owner's.
+        self.assertIn('if (!rolled_back && config_key_lookup("mg_q_forget") != CONFIG_KEY_NOT_FOUND', run)
         # Replayed at once, before Wi-Fi, BLE or SAFE mode let anyone use the gadget.
         due = run[run.index("if (owner_wipe && !rolled_back) {"):]
         self.assertLess(due.index("s_owner_wipe_due = true;"), due.index("owner_wipe_replay();"))
@@ -289,8 +303,10 @@ class AnOwnerChangesCleanupSurvivesACut(unittest.TestCase):
         self.assertEqual(APP.count("owner_wipe_replay();"), 1)   # at the boot's decision, before any path splits
         # A commit that failed after the mark (the journal rolled back) never leaves it for the next boot.
         fail = fn(APP, "static void setup_fail_for_session(const char *stage, const char *status,")
-        self.assertLess(fail.index("bool restored = resetup && config_reprovision_rollback();"),
-                        fail.index("(void)config_erase_key(OWNER_WIPE_KEY);"))
+        # ...and goes before the rollback closes the journal: a cut between never leaves it to wipe the owner who
+        # keeps the gadget.
+        self.assertLess(fail.index("(void)config_erase_key(OWNER_WIPE_KEY);"),
+                        fail.index("bool restored = resetup && config_reprovision_rollback();"))
 
 
 if __name__ == "__main__":
