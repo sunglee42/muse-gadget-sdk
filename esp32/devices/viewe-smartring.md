@@ -22,9 +22,16 @@ CO5300 QSPI AMOLED and CST9217 I²C touch. It uses the ESP32-S3, 16 MB flash,
 The [SmartRing-Plus](viewe-smartring-plus.md) has a different pin map.
 
 The profile supports the Muse display, touch settings, on-screen pairing
-confirmation and microphone input. The PDM microphone uses GPIO48 for clock
-and GPIO47 for data. Voice notes use the microphone and show replies on the
-display. The PCM5100A DAC, IMU and microSD are outside this port.
+confirmation, microphone input and PCM5100A audio output. Voice notes show
+Muse's replies as captions. The DAC also plays audio supplied by the active
+voice path or by the USB console's built-in MP3 test (`m`). The board
+schematic routes the DAC to stereo line out. Use an amplified speaker or
+another line-level input for playback. The DAC does not synthesize speech
+for text-only replies.
+
+The PDM microphone uses GPIO48 for clock and GPIO47 for data. The DAC uses
+GPIO16 for word select, GPIO17 for data, GPIO18 for bit clock and GPIO15 for
+soft mute. The IMU and microSD are outside this port.
 
 The pin map comes from sections 2.2–2.3 of the SmartRing V1.1 specification
 and VIEWE's [schematics](https://github.com/VIEWESMART/VIEWE-SMARTRING/tree/main/schematic).

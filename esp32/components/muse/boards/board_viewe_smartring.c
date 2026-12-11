@@ -23,8 +23,10 @@
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/i2s_pdm.h"
+#include "driver/i2s_std.h"
 #include "driver/spi_master.h"
 #include "esp_check.h"
+#include "esp_codec_dev.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_co5300.h"
@@ -58,6 +60,11 @@ static const char *TAG = "viewe_smartring";
 #define TOUCH_INT GPIO_NUM_42
 #define MIC_CLK GPIO_NUM_48
 #define MIC_DATA GPIO_NUM_47
+#define DAC_WS GPIO_NUM_16
+#define DAC_DOUT GPIO_NUM_17
+#define DAC_BCLK GPIO_NUM_18
+#define DAC_XSMT GPIO_NUM_15
+#define DAC_DMA_FRAMES 160
 
 #define DRAW_BUF_LINES 118
 #define LCD_CHUNK_BYTES (LCD_RES * 8 * 2)
@@ -65,6 +72,7 @@ static const char *TAG = "viewe_smartring";
 static esp_lcd_panel_handle_t s_panel;
 static esp_lcd_panel_io_handle_t s_io;
 static i2s_chan_handle_t s_mic;
+static i2s_chan_handle_t s_dac;
 
 static esp_err_t init(void)
 {
@@ -304,11 +312,6 @@ static esp_err_t mic_init(void)
     return ESP_OK;
 }
 
-static esp_err_t mic_power(bool on)
-{
-    return on ? i2s_channel_enable(s_mic) : i2s_channel_disable(s_mic);
-}
-
 static esp_err_t mic_read(int16_t *mono, size_t frames)
 {
     size_t bytes_read = 0;
@@ -318,6 +321,101 @@ static esp_err_t mic_read(int16_t *mono, size_t frames)
         return err;
     }
     return bytes_read == size ? ESP_OK : ESP_ERR_INVALID_SIZE;
+}
+
+/* The DAC and the direct PDM input rest together with Muse audio. XSMT
+ * stays low until I2S is running and is pulled low again before it stops. */
+static int audio_enable(const audio_codec_data_if_t *data, esp_codec_dev_type_t type, bool on)
+{
+    if (!on) {
+        gpio_set_level(DAC_XSMT, 0);
+        i2s_channel_disable(s_dac);
+        i2s_channel_disable(s_mic);
+        return ESP_CODEC_DEV_OK;
+    }
+    esp_err_t err = i2s_channel_enable(s_dac);
+    if (err == ESP_OK) {
+        err = i2s_channel_enable(s_mic);
+        if (err != ESP_OK) {
+            i2s_channel_disable(s_dac);
+        }
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "start I2S audio: %s", esp_err_to_name(err));
+        return ESP_CODEC_DEV_DRV_ERR;
+    }
+    gpio_set_level(DAC_XSMT, 1);
+    return ESP_CODEC_DEV_OK;
+}
+
+static int dac_write(const audio_codec_data_if_t *data, uint8_t *pcm, int size)
+{
+    /* Muse supplies stereo signed 16-bit samples after volume and mute.
+     * The PCM5100A's BCK PLL needs 64 clocks/frame at 16 kHz. */
+    const int16_t *samples = (const int16_t *)pcm;
+    if (size < 0 || size % (2 * sizeof(*samples))) {
+        return ESP_CODEC_DEV_INVALID_ARG;
+    }
+    static int32_t slots[2 * DAC_DMA_FRAMES];
+    size_t remaining = size / sizeof(*samples);
+    while (remaining) {
+        size_t count = remaining < 2 * DAC_DMA_FRAMES ? remaining : 2 * DAC_DMA_FRAMES;
+        for (size_t i = 0; i < count; ++i) {
+            slots[i] = (int32_t)samples[i] * 65536;
+        }
+        size_t written = 0;
+        const size_t bytes = count * sizeof(*slots);
+        if (i2s_channel_write(s_dac, slots, bytes, &written, 100) != ESP_OK || written != bytes) {
+            return ESP_CODEC_DEV_DRV_ERR;
+        }
+        samples += count;
+        remaining -= count;
+    }
+    return ESP_CODEC_DEV_OK;
+}
+
+static esp_err_t audio_init(esp_codec_dev_handle_t *spk, esp_codec_dev_handle_t *mic)
+{
+    const gpio_config_t mute = { .pin_bit_mask = 1ULL << DAC_XSMT, .mode = GPIO_MODE_OUTPUT };
+    ESP_RETURN_ON_ERROR(gpio_config(&mute), TAG, "DAC mute GPIO");
+    ESP_RETURN_ON_ERROR(gpio_set_level(DAC_XSMT, 0), TAG, "mute DAC");
+
+    i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_1, I2S_ROLE_MASTER);
+    channel.dma_desc_num = 3;
+    channel.dma_frame_num = DAC_DMA_FRAMES;
+    channel.auto_clear = true;
+    ESP_RETURN_ON_ERROR(i2s_new_channel(&channel, &s_dac, NULL), TAG, "DAC channel");
+    const i2s_std_config_t tx = {
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(MUSE_AUDIO_RATE),
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO),
+        .gpio_cfg = {
+            .mclk = I2S_GPIO_UNUSED,
+            .bclk = DAC_BCLK,
+            .ws = DAC_WS,
+            .dout = DAC_DOUT,
+            .din = I2S_GPIO_UNUSED,
+        },
+    };
+    esp_err_t err = i2s_channel_init_std_mode(s_dac, &tx);
+    if (err == ESP_OK) {
+        err = mic_init();
+    }
+    if (err == ESP_OK) {
+        static const audio_codec_data_if_t dac = { .enable = audio_enable, .write = dac_write };
+        esp_codec_dev_cfg_t cfg = { .dev_type = ESP_CODEC_DEV_TYPE_OUT, .data_if = &dac };
+        *spk = esp_codec_dev_new(&cfg);
+        *mic = NULL;   /* Keep the existing PDM read and its software gain. */
+        if (*spk) {
+            return ESP_OK;
+        }
+        i2s_del_channel(s_mic);
+        s_mic = NULL;
+        err = ESP_ERR_NO_MEM;
+    }
+    i2s_del_channel(s_dac);
+    s_dac = NULL;
+    ESP_LOGE(TAG, "initialize I2S audio: %s", esp_err_to_name(err));
+    return err;
 }
 
 static unsigned poll_buttons(void)
@@ -345,9 +443,11 @@ static const muse_board_t s_board = {
     .set_brightness = set_brightness,
     .panel_sleep = panel_sleep,
     .poll_buttons = poll_buttons,
-    .mic_init = mic_init,
-    .mic_power = mic_power,
+    .audio_init = audio_init,
     .mic_read = mic_read,
+    .i2s_dma_desc = 3,
+    .i2s_dma_frames = DAC_DMA_FRAMES,
+    .i2s_ready_at_init = true,
 };
 
 const muse_board_t *muse_board_get(void)
