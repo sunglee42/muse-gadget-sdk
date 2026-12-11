@@ -335,6 +335,8 @@ static const muse_board_t s_board = {
     .touch_talk = true,
     .pairing_on_screen = true,
     .diagonal_in = 1.75f,
+    /* Match the Plus's relative position below the caption on this round panel. */
+    .talk_hint = {LV_ALIGN_CENTER, 0, LCD_RES * 132 / 360},
     .frame_ms = 40,
     .init = init,
     .display_start = display_start,
