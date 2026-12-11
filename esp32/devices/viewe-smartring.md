@@ -21,12 +21,10 @@ CO5300 QSPI AMOLED and CST9217 I²C touch. It uses the ESP32-S3, 16 MB flash,
 8 MB octal PSRAM and native USB Serial/JTAG. Select `smartring` for this hardware.
 The [SmartRing-Plus](viewe-smartring-plus.md) has a different pin map.
 
-The first port covers the Muse display, touch settings and on-screen pairing
-confirmation. The PCM5100A DAC, PDM microphone, IMU and microSD are outside
-this phase. Display positioning, touch orientation and Muse app pairing
-still need device testing. The schematic labels the microphone as PDM, with
-clock on GPIO48 and data on GPIO47. The DAC uses GPIO16 for word select,
-GPIO17 for data, GPIO18 for bit clock, and GPIO15 for XSMT.
+The profile supports the Muse display, touch settings, on-screen pairing
+confirmation and microphone input. The PDM microphone uses GPIO48 for clock
+and GPIO47 for data. Voice notes use the microphone and show replies on the
+display. The PCM5100A DAC, IMU and microSD are outside this port.
 
 The pin map comes from sections 2.2–2.3 of the SmartRing V1.1 specification
 and VIEWE's [schematics](https://github.com/VIEWESMART/VIEWE-SMARTRING/tree/main/schematic).
@@ -54,6 +52,30 @@ $ringArgs = @(
 )
 idf.py @ringArgs build
 ```
+
+## Hey Muse
+
+Build the wake-word variant in its separate build directory:
+
+```sh
+MUSE_WAKEWORD=1 tools/muse/board.sh build smartring
+```
+
+On Windows, update the PowerShell arguments above before building:
+
+```powershell
+$ringArgs[1] = 'build-muse-viewe-smartring-wakeword'
+$ringArgs[3] = '-DSDKCONFIG=build-muse-viewe-smartring-wakeword/sdkconfig'
+$ringArgs[4] += ';devices/sdkconfig.muse-wakeword'
+idf.py @ringArgs build
+```
+
+Set the SDK token in this variant's build directory before pairing. After
+flashing and pairing, turn on **Settings > Sound > Wake word**. Say
+“Hey Muse” and then your message to start a hands-free voice note. Detection
+runs on the device. Listening is off by default and uses extra battery
+while enabled. The wired console's `wake.on` and `wake.off` commands toggle
+listening and report its status.
 
 ## First boot and pairing
 

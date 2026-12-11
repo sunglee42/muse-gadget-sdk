@@ -15,13 +15,14 @@
  */
 
 /*
- * VIEWE SmartRing: 466x466 CO5300 QSPI AMOLED and I2C touch.
+ * VIEWE SmartRing: 466x466 CO5300 QSPI AMOLED, I2C touch and a PDM mic.
  * Board wiring: VIEWE SmartRing V1.1 SPEC, sections 2.2 and 2.3, and
  * https://github.com/VIEWESMART/VIEWE-SMARTRING/tree/main/schematic
  * The V1.1 spec names CST9217; VIEWE's SmartRing demo uses CST816S at 0x15.
  */
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
+#include "driver/i2s_pdm.h"
 #include "driver/spi_master.h"
 #include "esp_check.h"
 #include "esp_lcd_panel_io.h"
@@ -33,6 +34,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "muse_audio.h"
 #include "muse_board.h"
 #include "muse_lcd_bands.h"
 #include "muse_mem.h"
@@ -54,12 +56,15 @@ static const char *TAG = "viewe_smartring";
 #define TOUCH_SCL GPIO_NUM_45
 #define TOUCH_RST GPIO_NUM_46
 #define TOUCH_INT GPIO_NUM_42
+#define MIC_CLK GPIO_NUM_48
+#define MIC_DATA GPIO_NUM_47
 
 #define DRAW_BUF_LINES 118
 #define LCD_CHUNK_BYTES (LCD_RES * 8 * 2)
 
 static esp_lcd_panel_handle_t s_panel;
 static esp_lcd_panel_io_handle_t s_io;
+static i2s_chan_handle_t s_mic;
 
 static esp_err_t init(void)
 {
@@ -273,6 +278,48 @@ static void panel_sleep(bool sleep)
     vTaskDelay(pdMS_TO_TICKS(120));   /* settle before the next command */
 }
 
+static esp_err_t mic_init(void)
+{
+    i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+    channel.dma_desc_num = 4;
+    channel.dma_frame_num = MUSE_AUDIO_CHUNK;
+    ESP_RETURN_ON_ERROR(i2s_new_channel(&channel, NULL, &s_mic), TAG, "PDM microphone channel");
+
+    /* The MSM261D4030H1CPM's L/R pin is grounded (VIEWE schematic 6_MIC).
+     * The ESP32-S3's I2S0 converts the left-slot PDM signal to PCM. */
+    const i2s_pdm_rx_config_t pdm = {
+        .clk_cfg = I2S_PDM_RX_CLK_DEFAULT_CONFIG(MUSE_AUDIO_RATE),
+        .slot_cfg = I2S_PDM_RX_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO),
+        .gpio_cfg = {
+            .clk = MIC_CLK,
+            .din = MIC_DATA,
+        },
+    };
+    esp_err_t err = i2s_channel_init_pdm_rx_mode(s_mic, &pdm);
+    if (err != ESP_OK) {
+        i2s_del_channel(s_mic);
+        s_mic = NULL;
+    }
+    ESP_RETURN_ON_ERROR(err, TAG, "PDM microphone mode");
+    return ESP_OK;
+}
+
+static esp_err_t mic_power(bool on)
+{
+    return on ? i2s_channel_enable(s_mic) : i2s_channel_disable(s_mic);
+}
+
+static esp_err_t mic_read(int16_t *mono, size_t frames)
+{
+    size_t bytes_read = 0;
+    const size_t size = frames * sizeof(*mono);
+    esp_err_t err = i2s_channel_read(s_mic, mono, size, &bytes_read, 100);
+    if (err != ESP_OK) {
+        return err;
+    }
+    return bytes_read == size ? ESP_OK : ESP_ERR_INVALID_SIZE;
+}
+
 static unsigned poll_buttons(void)
 {
     /* This profile uses the touchscreen and exposes no physical keys. */
@@ -285,6 +332,7 @@ static const muse_board_t s_board = {
     .height = LCD_RES,
     .round = true,
     .touch = true,
+    .touch_talk = true,
     .pairing_on_screen = true,
     .diagonal_in = 1.75f,
     .frame_ms = 40,
@@ -295,6 +343,9 @@ static const muse_board_t s_board = {
     .set_brightness = set_brightness,
     .panel_sleep = panel_sleep,
     .poll_buttons = poll_buttons,
+    .mic_init = mic_init,
+    .mic_power = mic_power,
+    .mic_read = mic_read,
 };
 
 const muse_board_t *muse_board_get(void)
