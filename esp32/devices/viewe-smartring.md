@@ -55,6 +55,14 @@ idf.py @ringArgs build
 
 ## Hey Muse
 
+The [SmartRing Hey Muse firmware workflow](https://github.com/sunglee42/muse-gadget-sdk/actions/workflows/smartring.yml)
+builds on relevant pushes to `SmartRing` and can also be run manually.
+Download the `smartring-hey-muse` artifact for the firmware, the original
+ESP-IDF `flash_args` and checksums. Keep the extracted directory structure
+when flashing with `esptool --chip esp32s3 --port PORT write-flash @flash_args`.
+The artifact has no embedded SDK token. After flashing, provision your token
+locally over USB with `>sdk_token=YOUR_TOKEN` before pairing.
+
 Build the wake-word variant in its separate build directory:
 
 ```sh
