@@ -1951,6 +1951,26 @@ static void hid_visibility_for(uint16_t conn)
     mg_hogp_set_visible(show);   /* not connected yet for mg_hogp: applied at its connect, no Service Changed */
 }
 
+/* An owner change (mg_ble_owner_forget()): the last owner's keymap and the service's visibility go, nothing
+ * written back. */
+static void hid_owner_forget(void)
+{
+    if (!s_hid) {
+        return;
+    }
+    mg_lock();
+    mg_hid_map_t m;
+    memset(&m, 0, sizeof(m));   /* a fresh map, as at boot with none saved */
+    m.mode = mg_hid_mode_off;
+    mg_hid_set_map(s_hid, &m);
+    s_proto.hid_mode = mg_hid_mode_off;
+    mg_unlock();
+    s_hid_show = -1;
+    s_hid_saved_shown = false;
+    mg_hogp_set_visible(false);
+    ESP_LOGI(TAG, "HID: the last owner's keymap is gone");
+}
+
 /* Encryption with a bond: a HID host's service if it should have had it at
  * connect but its address wasn't resolved then. */
 static void hid_show_on_encryption(void)
@@ -2217,19 +2237,6 @@ static void load_settings(mg_settings_t *s)
             s->capture_rate = (uint16_t)(b[8] | b[9] << 8);   /* 13 and 14; mg_proto_init checks them */
             s->capture_kbps = (uint16_t)(b[10] | b[11] << 8);
         }
-    }
-    nvs_close(h);
-}
-
-void mg_ble_settings_reset(void)
-{
-    nvs_handle_t h;
-    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
-        return;
-    }
-    esp_err_t err = nvs_erase_key(h, NVS_SETTINGS);
-    if ((err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND) && nvs_commit(h) == ESP_OK) {
-        ESP_LOGI(TAG, "settings back to defaults (factory reset)");
     }
     nvs_close(h);
 }
@@ -2772,6 +2779,20 @@ static int64_t op_mono(void *ctx)
  */
 #define MG_WRITE_MAX (BLE_ATT_MTU_MAX - 3)
 
+/* Control writes numbered as they arrive: those run later on the worker leave Data's route to any chosen after them,
+ * and a start_mic before a stop_mic never runs (mg_proto_write_at). Never 0, which means unnumbered: after
+ * UINT32_MAX it restarts at 1. The proto compares these numbers plainly (seq_hi, rx_mine, the throughput runs), so
+ * their order holds only until that restart (2^32 Control writes since boot). The host task is its only writer. */
+static uint32_t s_ctl_seq;
+
+static uint32_t ctl_seq_next(void)
+{
+    if (!++s_ctl_seq) {
+        s_ctl_seq = 1;
+    }
+    return s_ctl_seq;
+}
+
 static int mg_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
     (void)attr;
@@ -2790,10 +2811,7 @@ static int mg_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *
      * hold the link fast as busy, and starts are actions of their own. */
     mg_ch_t ch = (mg_ch_t)(uintptr_t)arg;
     static uint8_t s_rx[MG_WRITE_MAX];   /* the host task is its only writer: Data and the commands in line with it */
-    /* Control writes numbered as they arrive: those run later on the worker leave Data's route to any chosen
-     * after them (mg_proto_write_at). The host task is its only writer. */
-    static uint32_t s_ctl_seq;
-    uint32_t seq = ch == MG_CH_CONTROL ? ++s_ctl_seq : 0;
+    uint32_t seq = ch == MG_CH_CONTROL ? ctl_seq_next() : 0;
     if (ch == MG_CH_DATA) {
         /*
          * Playback audio: straight into the ring, here on the host task, so
@@ -2836,7 +2854,7 @@ static int mg_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *
 #endif
     uint8_t cmd[2];
     uint16_t cn = len < sizeof(cmd) ? len : sizeof(cmd);   /* its first bytes name it */
-    if (ch == MG_CH_CONTROL && os_mbuf_copydata(ctxt->om, 0, cn, cmd) == 0 && mg_proto_host_command(cmd, cn)) {
+    if (ch == MG_CH_CONTROL && os_mbuf_copydata(ctxt->om, 0, cn, cmd) == 0 && mg_proto_at_write(&s_proto, cmd, cn)) {
         /*
          * change_data_type picks which stream the Data writes after it
          * belong to (video and audio playback interleaved), so it must take
@@ -2854,6 +2872,10 @@ static int mg_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *
          * still sends a send test's packets, the answers kept for room (inlq) and any reply the stack refused.
          * Every Control write carries its arrival (seq): a start the worker runs later leaves a selector sent
          * after it alone. (mg_proto_host_command)
+         *
+         * And a stop_mic: the capture ends when it's written, never queued behind other writes nor lost to a full
+         * worker queue (which drops a write); a start_mic written before it that the worker runs later never runs
+         * (mg_proto, by arrival). (mg_proto_at_write)
          */
         uint16_t n = 0;
         if (ble_hs_mbuf_to_flat(ctxt->om, s_rx, sizeof(s_rx), &n) == 0 && n) {
@@ -5745,6 +5767,23 @@ void mg_ble_setup_changed(void)
         mg_unlock();
         xSemaphoreGive(s_store_lock);
     }
+}
+
+void mg_ble_owner_forget(void)
+{
+    if (!s_lock) {
+        return;   /* not started yet: it loads what the wipe left (nothing) when it starts */
+    }
+#if CONFIG_MUSE_GADGET_BLE_HID
+    hid_owner_forget();
+#endif
+    /* The settings kept on the device (7, 13, 14, the buzz, the queue): what a boot with no record loads, so a save
+     * later doesn't write the last owner's back. */
+    mg_settings_t s;
+    load_settings(&s);
+    mg_lock();
+    s_proto.settings = s;
+    mg_unlock();
 }
 
 void mg_ble_set_up_refresh(void)

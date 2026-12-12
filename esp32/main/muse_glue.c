@@ -25,6 +25,8 @@
 #if CONFIG_MUSE_PIXEL_AVATAR && CONFIG_LV_USE_SNAPSHOT
 #include "muse_pixel_avatar.h"
 #endif
+#elif CONFIG_MUSE_PIXEL_AVATAR
+#include "muse_pixel_avatar.h"
 #endif
 
 #include <stdio.h>
@@ -318,8 +320,10 @@ static void op_wifi_set(const char *ssid, const char *pass) {
         while (at < s_saved_count && strcmp(s_saved[at].ssid, ssid) != 0) at++;
         network_proxy_config_t proxy = {0};
         if (at < s_saved_count) proxy = s_saved[at].proxy;
-        // Picked from a scan, it broadcasts its name; typed, it may not.
-        bool hidden = !seen_in_scan_locked(ssid) && (at == s_saved_count || s_saved[at].hidden);
+        // Picked from a scan, it broadcasts its name; typed, a saved one stays
+        // as it was, and whether a new one is hidden isn't known (Link saves
+        // it so, app_wifi_set_credentials()), not taken to be.
+        bool hidden = !seen_in_scan_locked(ssid) && at < s_saved_count && s_saved[at].hidden;
         if (at == s_saved_count && s_saved_count < MUSE_WIFI_SAVED_MAX) s_saved_count++;
         if (at == MUSE_WIFI_SAVED_MAX) at--;
         memmove(&s_saved[1], &s_saved[0], at * sizeof(s_saved[0]));
@@ -423,7 +427,7 @@ static void scan_task(void *arg) {
             muse_wifi_ap_t *ap = &s_aps[s_ap_count++];
             strlcpy(ap->ssid, found[i].ssid, sizeof(ap->ssid));
             ap->rssi = found[i].rssi;
-            ap->secure = found[i].auth_mode != WIFI_AUTH_OPEN;
+            ap->secure = wifi_mgr_authmode_asks_password(found[i].auth_mode);   // not OWE either
             if (saved_locked(ap->ssid)) s_saw_saved_us = now;
         }
         s_scan_gen++;
@@ -667,6 +671,9 @@ static bool none_nearby_lately(void) {
 
 static void save_proxy(int64_t *next_try) {
     // s_proxy_pending owns these fields until the result is published.
+    // The person's own change ends a Wi-Fi trial first, so a revert never
+    // undoes it (this runs outside the setup gate the trial's revert takes).
+    (void)wifi_known_trial_end();
     bool ok = wifi_known_set_proxy(s_proxy_ssid, &s_proxy_next);
     network_proxy_config_t check;
     if (ok) ok = wifi_known_get_proxy(s_proxy_ssid, &check)
@@ -1055,6 +1062,12 @@ static bool glue_console_command(const char *line) {
 #if CONFIG_MUSE_AVATAR_FACE
     // face?, face.check, face.pick=avatar|pixel, face.size=, face.erase (mg_face.h).
     if (mg_face_console(line)) {
+        return true;
+    }
+#endif
+#if CONFIG_MUSE_PIXEL_AVATAR && !CONFIG_MUSE_AVATAR_SYNC
+    // pixel, pixel.*, avatar: the avatar face's pixel pack (muse_pixel_avatar.h).
+    if (muse_pixel_avatar_console(line)) {
         return true;
     }
 #endif

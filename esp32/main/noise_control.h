@@ -95,12 +95,20 @@ bool noise_ctrl_connect(const char *vm_id, const char *auth_token,
 
 void noise_ctrl_disconnect(void);
 
+// noise_ctrl_disconnect(), and the session's VM and token are forgotten too:
+// noise_ctrl_reconnect() then has nothing to start.
+void noise_ctrl_forget(void);
+
 // Starts the last session again, after noise_ctrl_disconnect(): the same VM
 // and token, with network_ssid as in noise_ctrl_connect(). False if there was
-// none or it couldn't start.
+// none, or it was forgotten, or it couldn't start.
 bool noise_ctrl_reconnect(const char *network_ssid);
 
 bool noise_ctrl_is_connected(void);
+// The session open now and taking requests (a BLE one once its link.register is acknowledged), as a number that
+// changes with every session (Wi-Fi or BLE); 0 when none is. A session closed and replaced between two calls reads
+// as another one.
+uint32_t noise_ctrl_session_live(void);
 #if CONFIG_MUSE_AVATAR_SYNC
 // Copy the VM bound to this session; never returns its token. May be unknown
 // before the first connection after boot.
@@ -249,6 +257,15 @@ int64_t noise_ctrl_req_open_gadget_api_hdr(const char *verb, const char *path,
                                            const char *const *headers, bool end_body,
                                            noise_ctrl_req_cb cb, noise_ctrl_req_hdr_cb hdr_cb,
                                            void *ctx);
+// noise_ctrl_req_open_hdr() (gadget_api: on the Gadget API) bound to session (noise_ctrl_session_live()'s number):
+// refused (0) unless that session is the one open and taking requests now (on BLE: its link.register
+// acknowledged), it never waits for one or asks for one, it ends with that session (never re-sent after its
+// unasked end; one still queued then fails: with NOISE_CTRL_REQ_NO_SESSION (-3) at a BLE session's close, -1 over
+// Wi-Fi), and it's no task: it neither asks for a session nor keeps
+// one from its idle close. A background fetch that must not keep a session or bring one back (the avatar's look).
+int64_t noise_ctrl_req_open_bound_hdr(uint32_t session, bool gadget_api, const char *verb, const char *path,
+                                      const char *const *headers, bool end_body,
+                                      noise_ctrl_req_cb cb, noise_ctrl_req_hdr_cb hdr_cb, void *ctx);
 // Queues body bytes (copied). Waits up to wait_ms for room; false if none.
 bool noise_ctrl_req_send(int64_t id, const void *data, size_t len,
                          bool end_body, int wait_ms);

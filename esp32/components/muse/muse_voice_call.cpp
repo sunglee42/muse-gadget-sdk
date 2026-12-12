@@ -108,6 +108,12 @@ static const char *TAG = "muse_call";
 #else
 #define GREETING false
 #endif
+/* The build draws on a screen: the full UI, or one of Link's display backends. */
+#if CONFIG_MUSE_ENABLED || CONFIG_HOMEHUB_DISPLAY
+#define SCREEN true
+#else
+#define SCREEN false
+#endif
 
 /* A start, written by the voice task before it publishes the generation
  * (s_gen) that names it. Only the newest start matters: the session takes
@@ -1294,7 +1300,7 @@ static bool begin_call(uint32_t gen)
     muse_vc_uuid(rnd, id);
     char admission[MUSE_VC_ADMISSION_MAX];
     const char *device = muse_voice_call_device_id();
-    if (!muse_vc_admission(id, device ? device : "", GREETING, admission, sizeof(admission)) ||
+    if (!muse_vc_admission(id, device ? device : "", GREETING, SCREEN, admission, sizeof(admission)) ||
         strlcat(admission, MUSE_VC_CAPABILITY_OFFER, sizeof(admission)) >= sizeof(admission)) {
         emit(MUSE_VOICE_CALL_EV_ENDED, VOICE_PROMPT("CALL FAILED", "通話失敗"));
         return true;

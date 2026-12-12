@@ -836,10 +836,25 @@ static void keep(rec_stats_t *st, const int16_t *pcm, size_t n)
     }
 }
 
+/* Whether the note being recorded is still for the account it began with: one begun before an account change
+ * (muse_voice_notes_forget()) never goes to the next. */
+static bool rec_owner_current(void)
+{
+#if HOLD_NOTES
+    return s_rec_owner == atomic_load(&s_notes_owner);
+#else
+    return true;
+#endif
+}
+
 /* Gives Muse what it has room for of the note being recorded. */
 static void feed_live(void)
 {
 #if HOLD_NOTES
+    if (s_live && !rec_owner_current()) {
+        muse_hatch_turn_cancel();   /* begun before the account changed: none of it goes to the next */
+        s_live = false;
+    }
     if (s_live && s_sent < s_rec_n) {
         s_sent += muse_hatch_turn_audio_wait(s_rec + s_sent, s_rec_n - s_sent, 0);
     }
@@ -1014,7 +1029,7 @@ static bool record(bool seeded, bool barge_in, size_t *held, char *why, size_t c
         }
         n += MUSE_AUDIO_CHUNK;
         bool tick = n % (MUSE_AUDIO_CHUNK * 5) == 0;
-        if (tick && s_rec && !s_live && !gave_up && !s_held_count && muse_hatch_ready()) {
+        if (tick && s_rec && !s_live && !gave_up && !s_held_count && muse_hatch_ready() && rec_owner_current()) {
             ESP_LOGI(TAG, "Muse in reach: streaming the note so far");
             go_live();
         }
@@ -1608,9 +1623,11 @@ typedef enum {
 
 /*
  * Gives Muse a note from *sent on, waiting for room as it goes, then ends
- * the turn. Stops for a press only if `yield`.
+ * the turn. Stops for a press only if `yield`, and for an account change
+ * since the note began (`owner`, muse_voice_notes_forget()): none of it goes
+ * to the next account.
  */
-static feed_t feed_rest(const int16_t *pcm, size_t frames, size_t *sent, bool yield, bool wake_owned)
+static feed_t feed_rest(const int16_t *pcm, size_t frames, size_t *sent, bool yield, bool wake_owned, unsigned owner)
 {
     char text[96];
     int64_t moved = esp_timer_get_time();
@@ -1624,6 +1641,9 @@ static feed_t feed_rest(const int16_t *pcm, size_t frames, size_t *sent, bool yi
         }
         if (wake_owned && hands_free_off()) {
             return FEED_FAILED;   /* listening turned off: nothing more goes, no commit */
+        }
+        if (atomic_load(&s_notes_owner) != owner) {
+            return FEED_FAILED;   /* another account now: no commit, and the note goes with its owner */
         }
         if (*sent == frames) {
             break;
@@ -1667,6 +1687,8 @@ static muse_hatch_ev_t wait_landed(void)
     return MUSE_HATCH_EV_NONE;
 }
 
+static void drop_earlier_owners(void);
+
 #if CONFIG_MUSE_RESEND_NOTES
 /*
  * Sends the oldest saved note again, quietly: the screen changes only once
@@ -1679,12 +1701,16 @@ static muse_hatch_ev_t wait_landed(void)
 static bool send_held(bool asleep)
 {
     held_note_t *h = &s_held[0];
+    if (h->owner != atomic_load(&s_notes_owner)) {
+        drop_earlier_owners();   /* the account changed since it was picked: never the next one's turn */
+        return false;
+    }
     ESP_LOGI(TAG, "sending a saved note%s: %.1fs, from %llds ago, try %d", asleep ? " (asleep)" : "",
              (double)h->frames / MUSE_AUDIO_RATE, (long long)((esp_timer_get_time() - h->at_us) / 1000000),
              h->tries + 1);
     muse_hatch_turn_begin();
     size_t sent = 0;
-    feed_t fed = feed_rest(h->pcm, h->frames, &sent, true, false);
+    feed_t fed = feed_rest(h->pcm, h->frames, &sent, true, false, h->owner);
     muse_hatch_ev_t landed = fed == FED ? wait_landed() : MUSE_HATCH_EV_NONE;
     if (landed == MUSE_HATCH_EV_NONE) {
         muse_hatch_turn_cancel();
@@ -1728,6 +1754,10 @@ static bool send_held(bool asleep)
 static bool send_held(bool quiet)
 {
     held_note_t *h = &s_held[0];
+    if (h->owner != atomic_load(&s_notes_owner)) {
+        drop_earlier_owners();   /* the account changed since it was picked: never the next one's turn */
+        return false;
+    }
     ESP_LOGI(TAG, "sending a saved note%s: %.1fs, from %llds ago, try %d", quiet ? " (asleep)" : "",
              (double)h->frames / MUSE_AUDIO_RATE, (long long)((esp_timer_get_time() - h->at_us) / 1000000),
              h->tries + 1);
@@ -1737,7 +1767,7 @@ static bool send_held(bool quiet)
     }
     muse_hatch_turn_begin();
     size_t sent = 0;
-    feed_t fed = feed_rest(h->pcm, h->frames, &sent, true, false);
+    feed_t fed = feed_rest(h->pcm, h->frames, &sent, true, false, h->owner);
     bool delivered = false, interrupted = false;
     if (fed == FED && quiet) {
         delivered = wait_landed() != MUSE_HATCH_EV_NONE;
@@ -1845,7 +1875,7 @@ static bool finish_note(void)
             /* Muse is behind (still connecting, say): the rest from the kept note. */
             muse_state_set_mode(MUSE_MODE_THINKING);
             muse_state_set_caption(VOICE_PROMPT("Sending voice note", "正在傳送語音"));
-            fed = feed_rest(s_rec, s_rec_n, &s_sent, false, true) == FED;
+            fed = feed_rest(s_rec, s_rec_n, &s_sent, false, true, s_rec_owner) == FED;
             if (!fed) {
                 muse_hatch_turn_cancel();
             }

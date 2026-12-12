@@ -27,9 +27,12 @@ from __future__ import annotations
 import os
 import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # its helpers, also when run from esp32/ as tests.<module>
+from host_sanitizers import sanitizer_flags  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,6 +109,11 @@ static void xEventGroupClearBits(EventGroupHandle_t e, int b) { (void)e; (void)b
 static void xEventGroupSetBits(EventGroupHandle_t e, int b) { (void)e; (void)b; }
 static bool s_has_ip;
 static int64_t s_ip_lost_us;
+static _Atomic int64_t s_got_ip_us;
+typedef struct { uint8_t ssid[32]; uint8_t ssid_len; } wifi_event_sta_connected_t;
+static void note_associated(const wifi_event_sta_connected_t *ev) { (void)ev; }
+static void note_link_up(void) {}
+static void note_link_down(void) {}
 static atomic_bool s_sta_idle;
 static bool s_connecting, s_keep_connected;
 static int s_retry;
@@ -117,6 +125,9 @@ static int s_reconnect_backoff_ms = 1000;
 static void schedule_reconnect(void) { s_reconnects++; }
 static void cache_connected_ap(void) {}
 static void cache_disconnect_rssi(const wifi_event_sta_disconnected_t *ev) { (void)ev; }
+/* One task here: the config lock (test_wifi_join_auth's cfg_race tests it). */
+static void sta_cfg_lock(void) {}
+static void sta_cfg_unlock(void) {}
 """
 
 HARNESS = r"""
@@ -251,7 +262,7 @@ class WifiReconnectUnpinTest(unittest.TestCase):
                 [*shlex.split(os.environ.get("CC", "cc")), "-std=c11", "-O1",
                  "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                  "-Wno-unused-parameter",
-                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+                 *sanitizer_flags(),
                  str(src), "-o", str(binary)],
                 capture_output=True, text=True)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)

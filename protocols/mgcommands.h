@@ -347,8 +347,9 @@
  *                 (20000). A device that plays Opus
  *                 (stream_audio) takes CELT-only mono one-frame packets of
  *                 the start_streaming frame size, each 2.5 to 20 ms by its
- *                 TOC, decoded at 16 kHz; it refuses a write holding a
- *                 SILK, hybrid, stereo or multi-frame packet.
+ *                 TOC (code 0, or code 3 with one frame, padded as a CBR
+ *                 encoder pads a packet), decoded at 16 kHz; it refuses a
+ *                 write holding a SILK, hybrid, stereo or multi-frame packet.
  *   - audio_pcm:  signed 16-bit little-endian samples.
  *
  * Capture formats:
@@ -2002,8 +2003,9 @@ MG_ENUM(uint8_t, mg_setting_parameter_t) {
   mg_setting_parameter_ptt_buzz_volume_percent = 6,
   // Codec for device-initiated capture (push-to-talk turns). Persisted on
   // device: remembered across connections and reboots; SBC on a fresh device
-  // or after a factory reset. Clients still send their chosen codec at every
-  // connect, and get_settings answers the remembered value.
+  // or after a factory reset (the ESP32's, after any unpair too). Clients still
+  // send their chosen codec at every connect, and get_settings answers the
+  // remembered value.
   // value: uint8_t mg_data_type_t. Default mg_data_type_audio_sbc.
   mg_setting_parameter_audio_codec = 7,
   // Record push-to-talk utterances to the offline queue while no client is
@@ -2031,8 +2033,9 @@ MG_ENUM(uint8_t, mg_setting_parameter_t) {
   // capture's codec takes it, else 16000.
   // Talk holds in a call are device-initiated capture too.
   // Persisted on device: remembered across connections and reboots; 16000 on
-  // a fresh device or after a factory reset. Clients still send their chosen rate
-  // at every connect, and get_settings answers the remembered value. Only
+  // a fresh device or after a factory reset (the ESP32's, after any unpair too).
+  // Clients still send their chosen rate at every connect, and get_settings
+  // answers the remembered value. Only
   // devices that capture at more than one rate list it; a rate the device
   // doesn't list for any codec gets invalid_value and changes nothing. See
   // Capture formats.
@@ -2042,7 +2045,8 @@ MG_ENUM(uint8_t, mg_setting_parameter_t) {
   // choice of bitrates (LC3), clamped into the device's range for its codec
   // and rate. Persisted on device: remembered across connections and
   // reboots; MG_CAPTURE_DEFAULT_BITRATE_KBPS on a fresh device or after a
-  // factory reset. Clients still send their chosen bitrate at every connect,
+  // factory reset (the ESP32's, after any unpair too). Clients still send their
+  // chosen bitrate at every connect,
   // and get_settings answers the remembered value. Only devices that
   // capture at a choice of bitrates list it; a value outside every listed
   // range gets invalid_value and changes nothing. See Capture formats.
@@ -2449,11 +2453,17 @@ MG_ENUM(uint8_t, mg_session_command_t) {
   // message already part way out; the session's derived keys stay in RAM
   // just to seal it: from the erase on, a credentials_update, data or any
   // other sealed client message gets [session, invalid_value] (data its
-  // credit back) and changes nothing, so [1] still means erased, and a
-  // device message not yet started (the credentials still waiting for room,
-  // say) never goes out and its counter is never used: the answer is sealed
-  // on that counter, the next one the client takes (a receiver takes only
-  // the next counter, see Sealed credentials). Vectors:
+  // credit back) and changes nothing, so [1] still means erased, and
+  // nothing reopens the session: a state open, wake and any other
+  // sub-command but hello, credit, data, abort and a state that closes get
+  // [session, invalid_value] too, and the device asks for none (an
+  // open_request [1] not yet out is dropped; a [0] goes first); a state
+  // that closes ends the device message part way out, so the answer goes
+  // at once (vectors: "a state open while a sealed clear's answer waits at
+  // MTU 247"). A device message not yet started (the credentials still
+  // waiting for room, say) never goes out and its counter is never used:
+  // the answer is sealed on that counter, the next one the client takes (a
+  // receiver takes only the next counter, see Sealed credentials). Vectors:
   // test-vectors/mg-session-v1.json, "sealed clear while the credentials
   // wait at MTU 247" and "... while a device message is reserved but not
   // started ...".

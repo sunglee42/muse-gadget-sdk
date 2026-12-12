@@ -92,9 +92,11 @@ commands outside the sandbox.
 This firmware is built with Espressif's ESP-IDF, **version 6.0.3**. Other
 versions aren't supported. If you already have it installed, skip ahead.
 
-On macOS, install the prerequisites first with `brew install cmake ninja
-dfu-util python3`. On Linux, follow
-[Espressif's prerequisites](https://docs.espressif.com/projects/esp-idf/en/v6.0.3/esp32c5/get-started/linux-macos-setup.html).
+Espressif's v6 guides lead with their new installer (EIM). These steps use the
+`install.sh` setup instead, which v6.0.3 still supports. On macOS, install the
+prerequisites first with `brew install cmake ninja dfu-util python3`. On Linux,
+follow
+[Espressif's prerequisites](https://docs.espressif.com/projects/esp-idf/en/v6.0.3/esp32c5/get-started/linux-macos-setup-legacy.html#for-linux-users).
 Then:
 
 ```sh
@@ -120,7 +122,16 @@ idf.py build
 ```
 
 This builds for the ESP32-C5 DevKitC-1. The firmware lands in
-`build/muse-gadget.bin`.
+`build/muse-gadget.bin`. For another board:
+
+1. Build it once with its command or setup page from [Boards](#boards).
+   `tools/board.sh` builds in `build-<board>/`, and
+   `tools/muse/board.sh dir <board>`, with the same `MUSE_*` settings as the
+   build, prints a UI board's directory.
+2. Set `CONFIG_GADGET_SDK_TOKEN="mgst_…"` in that directory's `sdkconfig`, or
+   run `idf.py -B <dir> menuconfig` with the ESP-IDF that built it (ESP-IDF
+   master for ESP-Mosaico).
+3. Build it again the same way.
 
 A build without a token can get one later over serial: send the line
 `>sdk_token=mgst_…` on the board's console, and it stores the token in NVS,
@@ -137,26 +148,35 @@ other than its current one.
 
 ### 3. Flash
 
-Plug in the board and flash it:
+Plug in the board. For the DevKitC-1 build in `build/`, flash it with:
 
 ```sh
 idf.py -p /dev/cu.usbmodem1101 flash monitor
 ```
 
 Replace the port with your board's. On macOS, `ls /dev/cu.usb*` lists the
-connected ports; on Linux, look for `/dev/ttyACM*` or `/dev/ttyUSB*`. The
-monitor shows the device's log; press `Ctrl-]` to quit. If flashing can't
-connect, hold **BOOT**, tap **RESET**, release **BOOT**, and try again.
+connected ports; on Linux, look for `/dev/ttyACM*` or `/dev/ttyUSB*`, and if
+you can't open it, add yourself to the `dialout` group (`uucp` on some
+distributions) and log in again. The monitor shows the device's log; press
+`Ctrl-]` to quit. If flashing can't connect, hold **BOOT**, tap **RESET**,
+release **BOOT**, and try again.
 
-Reflashing keeps your pairing and Wi-Fi settings. To start completely fresh,
-run `idf.py -p PORT erase-flash` first.
+Flash any other board as [`devices/README.md`](devices/README.md) and its
+setup page say, and read them before the first flash: some boards need a backup
+or an erase first (the SenseCAP Watcher's factory data, the AI Passport's stock
+layout), and some have their own installer.
+
+Reflashing keeps your pairing and Wi-Fi settings. To start a DevKitC-1
+completely fresh, run `idf.py -p PORT erase-flash` first.
 
 ### 4. Set it up with Muse
 
-In the Muse app, turn on **Settings > Devices > Developer mode**, then add the
-device (**Settings > Devices > Add Device**, the **+** icon in the top right).
-It shows up as `MuseGadget-XXXXXX`. On boards with a status light, orange means
-ready for setup and blue means the app is waiting for button confirmation.
+In the Muse app, turn on **Allow community devices** under **Settings >
+Devices > Developer mode**, then add the device (**Settings > Devices > Add
+Device**, the **+** icon in the top right).
+It shows up as `MuseGadget-XXXXXX`. On boards with a status light, breathing
+orange means ready for setup and breathing blue means the app is waiting for
+button confirmation.
 When the device asks you to confirm, briefly press its pairing button. On
 display boards, follow the on-screen prompt instead: it may show a pairing code
 to enter in the app, or ask you to press the button.
@@ -166,6 +186,7 @@ not apply to it. Use the display and its BOOT button for setup.
 
 | Status light | What it means |
 |---|---|
+| Orange | Starting up, or the Muse app is connected for setup |
 | Orange, breathing | Ready for setup |
 | Blue, breathing | Press the button to confirm pairing |
 | Blue | Joining Wi-Fi and connecting to Muse |
@@ -226,7 +247,7 @@ error) after the keeper writes and reads back the value. Headless boards answer
 
 The encrypted BLE `provision_v2` object optionally accepts the same `proxy`
 object. An absent field preserves the saved setting for that SSID, unless the
-network's password came or went (an open network now, or the reverse): a
+network changed between secured and not (open or OWE now, or the reverse): a
 proxy stays with the network it was set up for, so that one gets none. An
 explicit `{"type":"off"}` clears it. Invalid fields produce `error_invalid_proxy` before
 Wi-Fi or credentials change. The Muse phone app needs its own change to send
@@ -341,6 +362,7 @@ board's 12-LED ring, which the XVF3800 drives over I2C.
 | Waveshare ESP32-S3-Touch-LCD-1.46 (also 1.46B, 1.46C) | UI, touch, hold-the-face or BOOT push-to-talk, settings, images | `tools/muse/board.sh build 146` |
 | Waveshare ESP32-S3-Touch-AMOLED-1.43 | UI, touch, settings, images; no built-in audio | `tools/muse/board.sh build 143` |
 | LilyGO T-Display-S3 AMOLED 1.75 | UI, touch, settings; text replies, no audio | `tools/muse/board.sh build lilygo175` |
+| LilyGO T-Embed CC1101 | UI, rotary encoder menu, knob push-to-talk, side button, PDM mic and MAX98357A speaker | `tools/muse/board.sh build tembed-cc1101` |
 | Waveshare ESP32-P4-WIFI6-Touch-LCD-3.5 | 3.5 inch touch UI, push-to-talk, settings, images; Wi-Fi and BLE on its C6 | [Setup](devices/waveshare-p4-lcd35.md) |
 | SpotPear ESP32-AI-1.28 v1.0 (experimental) | Round UI, BOOT push-to-talk, MAX98357A speaker and NP0557 mic | `tools/muse/board.sh build spotpear` |
 | VIEWE SmartRing-Plus | UI, round touch, on-screen mic, settings, images | `tools/muse/board.sh build smartring-plus` |
@@ -442,7 +464,8 @@ To let Muse run a small app of its own on a board's screen,
 build it with `MUSE_APPS=1 tools/muse/board.sh build <board>`: Muse writes a
 WebAssembly app on its VM, and the board's `app.run` command loads it and runs
 it in place of the face, with LVGL widgets, the buttons and touch, the chat
-and the board's sensors (apps API 1.3, [`components/muse_apps/sdk/api/`](components/muse_apps/sdk/api/README.md)).
+and the board's sensors (apps API 1.3, [`components/muse_apps/sdk/api/`](components/muse_apps/sdk/api/README.md),
+or LVGL 9.6's own API, [`LVGL.md`](components/muse_apps/sdk/LVGL.md)).
 `app.install` keeps an app on the board, for its launcher (Apps, in Settings).
 [`components/muse_apps/sdk/README.md`](components/muse_apps/sdk/README.md) shows how to write one and how to ask Muse
 for one, and [`AGENTS.md`](AGENTS.md#webassembly-apps) how it works.
@@ -677,6 +700,13 @@ their upstream licenses:
   LVGL 9.6.0's image-transform row walks, kept verbatim as the fixture for
   [`cmake/lvgl_transform_fix.cmake`](cmake/lvgl_transform_fix.cmake), is MIT and
   retains LVGL's notice.
+- [`tests/vectors/lvgl/draw_buf_9.6.0.c`](tests/vectors/lvgl/draw_buf_9.6.0.c),
+  [`snapshot_9.6.0.c`](tests/vectors/lvgl/snapshot_9.6.0.c) and
+  [`display_9.6.0.c`](tests/vectors/lvgl/display_9.6.0.c), LVGL 9.6.0's
+  `src/draw/lv_draw_buf.c`, `src/draw/snapshot/lv_snapshot.c` and
+  `src/display/lv_display.c`, kept verbatim as the fixtures for
+  [`cmake/lvgl_draw_buf_fix.cmake`](cmake/lvgl_draw_buf_fix.cmake), are MIT and
+  retain LVGL's notice.
 - [`components/muse/boards/echoear_display_init.h`](components/muse/boards/echoear_display_init.h),
   the ST77916 panel initialization table from 78/xiaozhi-esp32, is MIT, as its
   retained upstream notice says.
@@ -802,6 +832,12 @@ their upstream licenses:
   regression corpus, holds frames of an x264 encode of Big Buck Bunny
   (c) 2008 Blender Foundation, CC BY 3.0; see its
   [`README.md`](tests/vectors/h264/regress/README.md).
+- [`../xplat/mg_link_setup/third_party/micro-ecc`](../xplat/mg_link_setup/third_party/micro-ecc),
+  the P-256 code that `tests/test_muse_passcode.py` builds with
+  `xplat/mg_link_setup`'s builtin crypto backend (the firmware doesn't build
+  it), is kmackay/micro-ecc at `541b3a78`, BSD-2-Clause under Kenneth
+  MacKay's copyright. See
+  [`LICENSE.txt`](../xplat/mg_link_setup/third_party/micro-ecc/LICENSE.txt).
 
 - The OLIGHKER [`card_font.h`](main/boards/olighker-esp32-aio-01-epd420-4c-muse/card_font.h)
   and [`epd420_cjk.bin`](main/boards/olighker-esp32-aio-01-epd420-4c-muse/epd420_cjk.bin)

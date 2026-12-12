@@ -25,9 +25,12 @@ import json
 import os
 import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # its helpers, also when run from esp32/ as tests.<module>
+from host_sanitizers import sanitizer_flags  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = ROOT / "main"
@@ -52,7 +55,7 @@ def compile_and_run(test: unittest.TestCase, sources: list[Path], defines: list[
     with tempfile.TemporaryDirectory(prefix="simg-") as name:
         exe = Path(name) / "a.out"
         cc = shlex.split(os.environ.get("CC", "cc"))
-        cmd = [*cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-g",
+        cmd = [*cc, "-std=c11", "-Wall", "-Wextra", "-Werror", *sanitizer_flags(), "-g",
                "-I", str(FAKES), "-I", str(MAIN), *[f"-D{d}" for d in defines], *map(str, sources), "-o", str(exe)]
         r = subprocess.run(cmd, text=True, capture_output=True)
         test.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -109,11 +112,11 @@ int main(void) {
     }
 
     char body[320];
-    size_t n = simg_chat_body(body, sizeof(body), "MuseGadget-SCW1-5AFC3C", "homelink-5afc3c");
+    size_t n = simg_chat_body(body, sizeof(body), "MuseGadget-SCW1-5AFC3C", "gadget-5afc3c");
     printf("body %zu %s\n", n, body);
     n = simg_chat_body(body, sizeof(body), "Evil\" name\\ \n", "node\"\\ x");
     printf("body2 %s\n", body);
-    printf("small %zu\n", simg_chat_body(body, 20, "MuseGadget-SCW1-5AFC3C", "homelink-5afc3c"));
+    printf("small %zu\n", simg_chat_body(body, 20, "MuseGadget-SCW1-5AFC3C", "gadget-5afc3c"));
 
     /* The test's run: press, Muse takes it, calls, the picture shows, ends. */
     simg_run_t r;
@@ -217,7 +220,7 @@ class CoreTest(unittest.TestCase):
         size, raw = next(l for l in lines if l.startswith("body ")).split(" ", 2)[1:]
         body = json.loads(raw)
         self.assertEqual(int(size), len(raw))
-        self.assertEqual(body, {"node_id": "homelink-5afc3c",
+        self.assertEqual(body, {"node_id": "gadget-5afc3c",
                                 "message": "Please make a random picture (any subject you like) and show it on my "
                                            "gadget MuseGadget-SCW1-5AFC3C for 5 seconds.",
                                 "output_modality": "text"})

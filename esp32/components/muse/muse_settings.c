@@ -657,8 +657,13 @@ bool muse_settings_set_hatch_host(const char *host)
         ESP_LOGW(TAG, "Muse server not allowed in this build; keeping the current one");
         return false;
     }
+    const char *next = host && host[0] ? host : DEFAULT_HOST;
+    bool changes = false;
+    LOCKED({ changes = strncmp(s.host, next, sizeof(s.host) - 1) != 0; });
+    /* Another server is another account, under any token: what Muse holds for the last one goes first. */
+    if (changes) notify(MUSE_SETTING_ACCOUNT);
     LOCKED({
-        strlcpy(s.host, host && host[0] ? host : DEFAULT_HOST, sizeof(s.host));
+        strlcpy(s.host, next, sizeof(s.host));
         save_str(MUSE_SETTINGS_KEY_HOST, s.host);
     });
     notify(MUSE_SETTING_HATCH);
@@ -667,6 +672,10 @@ bool muse_settings_set_hatch_host(const char *host)
 
 void muse_settings_set_hatch_vm(const char *vm)
 {
+    bool changes = false;
+    LOCKED({ changes = strncmp(s.vm, vm ? vm : "", sizeof(s.vm) - 1) != 0; });
+    /* Another VM is another Muse to send to: notes saved for the last one never go to this one. */
+    if (changes) notify(MUSE_SETTING_ACCOUNT);
     LOCKED({
         strlcpy(s.vm, vm ? vm : "", sizeof(s.vm));
         save_str(MUSE_SETTINGS_KEY_VM, s.vm);
@@ -677,7 +686,13 @@ void muse_settings_set_hatch_vm(const char *vm)
 esp_err_t muse_settings_set_hatch_token(const char *token, bool append)
 {
     esp_err_t err = ESP_OK;
-    bool cleared = false;
+    bool cleared = false, changes = false;
+    /* Another account, or none: what Muse holds of the last one goes before the new token can be read. */
+    LOCKED({
+        size_t fits = (append ? strlen(s.token) : 0) + strlen(token ? token : "") <= MUSE_TOKEN_MAX;
+        changes = fits && (append ? token && token[0] : strcmp(s.token, token ? token : "") != 0);
+    });
+    if (changes) notify(MUSE_SETTING_ACCOUNT);
     LOCKED({
         size_t have = append ? strlen(s.token) : 0;
         size_t add = strlen(token ? token : "");
@@ -768,8 +783,9 @@ void muse_settings_set_photo_notes(bool on)
 }
 #endif
 
-/* The live copies only: their records went before the pairing's erase (main/owner_data.c), which also turned the
- * wake word and photo notes off. */
+/* An owner change: the live server, VM and token Muse talks to go now, so its session with the last owner's VM ends
+ * (MUSE_SETTING_HATCH) before a new owner's setup completes. Their records went with the rest (main/owner_data.c);
+ * everything else this file holds goes at the restart that follows. */
 void muse_settings_forget_owner(void)
 {
     if (s_lock) {

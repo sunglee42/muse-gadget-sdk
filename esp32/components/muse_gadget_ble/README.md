@@ -826,12 +826,17 @@ Voice PE doesn't offer it yet.
   whole frames, decodes and resamples them outside the lock, and writes
   10 ms chunks to the speaker, whose I2S DMA paces it. It starts once it
   holds 30 ms (`MG_PLAY_PREBUFFER_US`, at most 40), or 150 ms on a link that
-  isn't active (below), and never re-buffers: a
+  isn't active (below), or, under a live depth, once the credit can't admit
+  another frame of the stream's size with nothing in flight (LC3 and Opus are
+  credited in whole frames) or the client has sent nothing for 100 ms, and never re-buffers: a
   gap (an underrun, counted once) is concealed chunk by chunk
   (`mg_dec_conceal`: LC3's packet loss concealment, liblc3's or lc3fx's
-  `lc3_decode()` with no data, for the gap's first 60 ms; SBC and PCM the
+  `lc3_decode()` with no data, for the gap's first 60 ms, and Opus's, exactly
+  the gap's length; SBC and PCM the
   last 10 ms once more, faded out; then silence), and the next frame that
-  arrives plays at the next chunk. An underrun is counted when audio comes
+  arrives plays at the next chunk. The stream's clock moves by the audio each
+  pop takes (whole frames: a 20 ms Opus packet, two 8 ms SBC frames) and by
+  10 ms a chunk of silence or concealment. An underrun is counted when audio comes
   back within 400 ms of the gap's start (`MG_PLAY_IDLE_US`), at that start on
   the stream's clock, its length added to `gap_us`; a longer gap is a reply
   boundary (`idle_gaps`), not an underrun. Outside a Live call it ends a
@@ -1555,7 +1560,7 @@ is decoded and dispatched as a Wi-Fi gadget dispatches what Noise opened.
   app refreshes the pair and writes it back).
 - **Wi-Fi gadgets** (BLE audio without `CONFIG_MUSE_GADGET_BLE_STANDALONE`)
   have no VM session over BLE; they run a credentials-only device session,
-  `../../../portable/mg_device_session` layer 2 built from there unchanged,
+  `../../../xplat/mg_device_session` layer 2 built from there unchanged,
   under `mg_proto.c` (`cfg.creds_session`, about 100 bytes allocated at
   init): caps sealed, plus client_refreshes while the gadget holds no Wi-Fi
   credentials (asked at each request_status: with Wi-Fi it refreshes its
@@ -1576,7 +1581,7 @@ is decoded and dispatched as a Wi-Fi gadget dispatches what Noise opened.
   the credentials go sealed (`mg_session_flag_sealed`, total_len the sealed
   length: counter, ciphertext, 16-byte tag) under keys from K, the matching
   proof's nonces and the node id, with the shared seal
-  (`../../../portable/mg_device_session`, `mg_session_seal.c`, built from
+  (`../../../xplat/mg_device_session`, `mg_session_seal.c`, built from
   there unchanged; `mg_seal_crypto.c` gives it HMAC-SHA256 and a
   constant-time compare on this component's PSA code). The nonces are taken
   after every other check, so a refused hello never spends a proof, and only
@@ -1790,7 +1795,8 @@ per notification (`mgcommands.h`, audio_opus).
 Opus (`mg_opus.h`): CELT-only packets any Opus decoder plays, from the CELT
 layer of xiph.org's libopus 1.6.1 (`components/libopus` fetches the release
 at build time, checks its SHA-256 and builds only its CELT files). It plays back too (CELT-only mono one-frame packets of
-the stream's frame size). Its encoder needs about 18.5 KB of the voice task's
+the stream's frame size, 2.5 to 20 ms each, code 0 or padded as a CBR encoder
+pads them: code 3, one frame). Its encoder needs about 18.5 KB of the voice task's
 stack and its decoder about 10 KB of the player's, so builds with it give
 both 20 KB and 12 KB more, in PSRAM (`MG_VOICE_ENCODER_STACK` in
 `include/mg_voice.h`), and 15 KB of states in PSRAM. `>opus.bench` on the
