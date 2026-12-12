@@ -1824,7 +1824,19 @@ static void tick_ble(void)
         snprintf(buf, sizeof(buf), T("Phone connected\n%s"), T(b.secure ? "Paired" : "Waiting for pairing"));
         break;
     }
+#if CONFIG_MUSE_BOARD_VIEWE_SMARTRING
+    char detail[224];
+    unsigned len;
+    char fp[MUSE_LINK_FP_HEX];
+    const char *account = !muse_link_hatch_linked() ? "Not paired" :
+                          muse_link_sdk_token_changed() ? "Token changed" : "Credentials saved";
+    snprintf(detail, sizeof(detail), "BLE: %s\nMuse app: %s\nMuse link: %s\nSDK token: %s",
+             buf, account, muse_link_state_name(muse_link_state()),
+             muse_link_sdk_token_fp(&len, fp) ? "Set" : "Missing");
+    set_text(s_ble_status, detail);
+#else
     set_text(s_ble_status, buf);
+#endif
     if (s_link_reset_armed_us && esp_timer_get_time() - s_link_reset_armed_us >= 3000000) {
         s_link_reset_armed_us = 0;
         set_text(s_link_reset_lbl, "Reset pairing");

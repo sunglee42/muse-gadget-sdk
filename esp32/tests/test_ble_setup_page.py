@@ -74,12 +74,14 @@ const statusChar = {
   async startNotifications() {},
   addEventListener(ev, fn) { if (ev === 'characteristicvaluechanged') notify = fn; },
 };
+let discoveries = 0;
 const device = {
   name: 'MuseGadget-test',
   addEventListener() {},
   gatt: {
     async connect() {
       return { async getPrimaryService() {
+        if (++discoveries === 1) throw new Error('GATT Server is disconnected');
         return { async getCharacteristic(uuid) { return uuid.startsWith('4d757365-0002') ? cmdChar : statusChar; } };
       } };
     },
@@ -94,7 +96,9 @@ new Function('document', 'navigator', script)(document, navigator);
 
 (async () => {
   $('connect').onclick();
-  await settle();
+  for (let i = 0; i < 100 && discoveries < 2; i++) await settle();
+  assert.strictEqual(discoveries, 2);
+  assert.deepStrictEqual(gadget.lines, []);
   assert.strictEqual($('host').value, 'hatch.metaaivm.com');
 
   // A refused Save: the server and VM typed stay, through the status read that follows.

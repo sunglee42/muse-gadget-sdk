@@ -607,6 +607,19 @@ static int64_t s_none_nearby_us;
 // changed password) starts again seconds later. Setup from the phone comes
 // first: it cancels the join (provision_gate_take()), which stops before its
 // next step.
+#if CONFIG_MUSE_BOARD_VIEWE_SMARTRING
+// Only let provisioning wait for a replaceable lookup, never for another setup.
+static atomic_bool s_vm_lookup;
+static void vm_lookup_begin(void) {
+    atomic_store(&s_vm_lookup, true);
+    vm_api_budget_begin(6000);
+}
+
+static void vm_lookup_end(void) {
+    vm_api_budget_end();
+    atomic_store(&s_vm_lookup, false);
+}
+#endif
 static atomic_bool s_background_join;   // such a join holds the gate
 static atomic_int s_join_cancels;       // setup requests waiting for it to let go
 
@@ -944,6 +957,11 @@ static bool provision_gate_take(void) {
         }
         atomic_fetch_sub(&s_join_cancels, 1);
     }
+#if CONFIG_MUSE_BOARD_VIEWE_SMARTRING
+    else if (atomic_load(&s_vm_lookup)) {
+        taken = xSemaphoreTake(s_operation_gate, pdMS_TO_TICKS(PROVISION_GATE_WAIT_MS)) == pdTRUE;
+    }
+#endif
     if (!taken) ESP_LOGW(TAG, "BLE provision blocked; another setup operation is active");
     return taken;
 }
@@ -5551,6 +5569,9 @@ static void muse_keep_vm_session(void) {
     }
     int64_t now = esp_timer_get_time();
     if (now < next_try || !operation_gate_take(0, "Muse VM connect")) return;
+#if CONFIG_MUSE_BOARD_VIEWE_SMARTRING
+    vm_lookup_begin();
+#endif
     led_status_set_state(LED_STATE_WIFI_CONNECTED);
     // Back from a nap: the same VM with the same token, without fetching the
     // VM list again, which took most of the 15 s to reconnect. A refused
@@ -5566,6 +5587,9 @@ static void muse_keep_vm_session(void) {
                     && connect_preferred_vm_with_gate_held(0));
     ui_set_status(connected ? "auth_ok" : "auth_failed");
     led_status_set_state(connected ? LED_STATE_AUTH_OK : LED_STATE_ERROR);
+#if CONFIG_MUSE_BOARD_VIEWE_SMARTRING
+    vm_lookup_end();
+#endif
     operation_gate_give();
     if (!connected) {
         // From the attempt's end: in an outage the attempt itself (fetch
@@ -5713,6 +5737,9 @@ static const vm_info_t *find_vm_by_id(const vm_info_t *vms, int count, const cha
 static void hatch_vm_task(void *arg) {
     hatch_vm_request_t *req = arg;
     if (config_is_provisioned() && operation_gate_take(pdMS_TO_TICKS(15000), "Muse VM lookup")) {
+#if CONFIG_MUSE_BOARD_VIEWE_SMARTRING
+        vm_lookup_begin();
+#endif
         vm_info_t vms[VM_API_MAX_VMS];
         char bound_vm_id[DEVICE_KEY_VM_ID_MAX + 1];
         config_device_key_state_t binding =
@@ -5755,6 +5782,9 @@ static void hatch_vm_task(void *arg) {
             }
             vm_list_free(vms, count);
         }
+#if CONFIG_MUSE_BOARD_VIEWE_SMARTRING
+        vm_lookup_end();
+#endif
         operation_gate_give();
     }
     xTaskNotifyGive(req->waiter);
@@ -6874,12 +6904,18 @@ void app_run(void) {
                 ESP_LOGI(TAG, "found device credentials in NVS, fetching leased VM");
                 bool connected = false;
                 if (operation_gate_take(portMAX_DELAY, "boot VM connect")) {
+#if CONFIG_MUSE_BOARD_VIEWE_SMARTRING
+                    vm_lookup_begin();
+#endif
                     // Was `true` (force a refresh on every boot). Now lazy: use
                     // the stored token and let the 401 path below refresh it if
                     // the server disagrees.
                     if (ensure_access_token_ready_with_gate_held(false, true)) {
                         connected = connect_preferred_vm_with_gate_held(0);
                     }
+#if CONFIG_MUSE_BOARD_VIEWE_SMARTRING
+                    vm_lookup_end();
+#endif
                     operation_gate_give();
                 }
                 if (connected) {

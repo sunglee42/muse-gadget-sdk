@@ -99,6 +99,10 @@ __attribute__((constructor)) static void reserve_dma_pool(void) {
 #endif
 
 void app_main(void) {
+#if CONFIG_MUSE_BOARD_VIEWE_SMARTRING
+    // ESP-TLS reports the resolved IP and TCP connect phase without HTTP headers.
+    esp_log_level_set("esp-tls", ESP_LOG_DEBUG);
+#endif
 #if CONFIG_HOMEHUB_LED_BACKEND_STICKY_SSD1677 || CONFIG_MUSE_BOARD_RETERMINAL_STICKY
     sticky_power_hold();
 #endif

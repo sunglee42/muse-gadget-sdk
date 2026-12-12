@@ -255,6 +255,20 @@ function esc(s) { return String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)}
 async function connect() {
   const mine = ++attempt;
   const device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'MuseGadget-' }, { namePrefix: 'HomeLink-' }, { namePrefix: 'Muse-' }], optionalServices: [SVC] });
+  for (let n = 0; ; n++) {
+    try {
+      return await openGatt(device, mine);
+    } catch (e) {
+      if (mine !== attempt || link || n >= 2 || !e.discoveryDisconnect) throw e;
+      log('Bluetooth disconnected during discovery. Retrying…');
+      await new Promise(resolve => setTimeout(resolve, 700 * (n + 1)));
+      if (mine !== attempt || link) return;
+    }
+  }
+}
+
+async function openGatt(device, mine) {
+  let discovering = true;
   const c = { device, cmd: null, status: null, up: true };
   // After each wait: an attempt that a newer one replaced, or whose connection ended, stops without installing itself.
   const still = () => {
@@ -284,6 +298,7 @@ async function connect() {
     still();
     c.status = await svc.getCharacteristic(STATUS);
     still();
+    discovering = false;
     // The first protected read triggers pairing: enter the code shown on Muse.
     log('Pairing: enter the code shown on Muse if asked');
     const first = await readStatus(c);
@@ -311,6 +326,9 @@ async function connect() {
       throw new Error(`Muse's status can't be shown: ${e.message}`);
     }
   } catch (e) {
+    if (discovering && /disconnect|connection lost/i.test(e.message)) {
+      e = Object.assign(new Error(e.message), { discoveryDisconnect: true });
+    }
     // A refused attempt closes its own link only: never an accepted connection's or a newer attempt's.
     if (mine === attempt && link?.device !== device) device.gatt.disconnect();
     throw e;

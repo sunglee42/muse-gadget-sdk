@@ -193,6 +193,11 @@ static esp_err_t http_event_handler(esp_http_client_event_t *evt) {
     resp_buf_t *r = (resp_buf_t *)evt->user_data;
     // As the status comes in, over the connection that brought it (one that
     // drops before the body, or a link taking over, changes nothing of that).
+#if CONFIG_MUSE_BOARD_VIEWE_SMARTRING
+    if (evt->event_id == HTTP_EVENT_ON_CONNECTED && r && r->https) {
+        ESP_LOGI(TAG, "VM API TCP and TLS connected");
+    }
+#endif
     if (evt->event_id == HTTP_EVENT_ON_STATUS_CODE && r && r->https) {
         void (*hook)(void) = s_answer_hook;
         if (hook) hook();
@@ -264,10 +269,15 @@ static int http_json(const char *url, esp_http_client_method_t method,
     *status_out = 0;
     resp->https = strncasecmp(url, "https://", 8) == 0;   // a redirect followed stays within the origin
 
+    int timeout_ms = REQUEST_TIMEOUT_MS;
+#if CONFIG_MUSE_BOARD_VIEWE_SMARTRING
+    // Bound only read-only lookups. Token rotation must finish once started.
+    if (method == HTTP_METHOD_GET && budget_left_ms() <= 6000) timeout_ms = 5000;
+#endif
     esp_http_client_config_t cfg = {
         .url = url,
         .method = method,
-        .timeout_ms = REQUEST_TIMEOUT_MS,
+        .timeout_ms = timeout_ms,
         .buffer_size = 4096,
         .buffer_size_tx = 4096,
         .event_handler = http_event_handler,
@@ -323,6 +333,14 @@ static int http_json(const char *url, esp_http_client_method_t method,
         resp->redirected = false;
         atomic_store(&s_last_request_us, esp_timer_get_time());
         err = esp_http_client_perform(client);
+#if CONFIG_MUSE_BOARD_VIEWE_SMARTRING
+        if (err == ESP_ERR_HTTP_CONNECT && !use_proxy) {
+            int code = 0, flags = 0;
+            esp_err_t cause = esp_http_client_get_and_clear_last_tls_error(client, &code, &flags);
+            ESP_LOGW(TAG, "VM API connect: %s, TLS code=%d flags=0x%x",
+                     esp_err_to_name(cause), code, (unsigned)flags);
+        }
+#endif
         *status_out = esp_http_client_get_status_code(client);
         // Any status over HTTPS came over a connection whose certificate
         // checked out: the network reaches the API (a captive portal's never
