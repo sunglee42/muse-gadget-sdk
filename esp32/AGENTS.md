@@ -621,9 +621,9 @@ A device keeps its stored id (`homelink-XXXXXX` from an earlier setup
 included) until it is set up again. One set up by earlier firmware that
 stored no id holds tokens for `homelink-XXXXXX`: it goes by no id (none of
 its tokens goes out), is unpaired at boot as an unpair does it
-(`boot_forget_owner()`, Wi-Fi kept; an update still to be verified is kept
-first, or the unpair waits for the next boot and that boot runs unset, its
-tokens withheld) and must be set up again (`main/identity.h`,
+(`boot_forget_owner()`, its saved Wi-Fi with it; an update still to be
+verified is kept first, or the unpair waits for the next boot and that boot
+runs unset, its tokens withheld) and must be set up again (`main/identity.h`,
 `tests/test_link_token_refusal.py`, `tests/test_link_gadget_setup.py`). A
 gadget set up without its proof key goes the same way, in the same decision.
 A stored id that can't be read is never taken for none: no mint, refresh or
@@ -709,7 +709,8 @@ and wipes everything else the owner left, on every build, with or without the UI
 apps, the avatar or the queue (`main/owner_data.c`, `tests/test_owner_data.py`):
 every entry in the Muse's NVS partition but a short keep list
 (`components/muse/muse_owner_keys.h`: the unit's calibration and firmware state,
-its maker's SDK token, the wipe's own marks, and Wi-Fi on an unpair), whichever
+its maker's SDK token, the wipe's own marks, and, when a new setup changes the
+owner, the network it brings), whichever
 image or component wrote it, so a setting added later goes too; and every data
 partition but firmware state, NVS partitions and the kept labels (apps, files,
 offline clips, a crash dump, any partition a table adds). Keep something only
@@ -718,7 +719,25 @@ partition to `MUSE_KEEP_PARTITIONS` (the test runs every table here). The wake
 word, photo notes and voice notes turn off at once; the passcode lock, the avatar's face and
 what the owner left in Link's store go once the pairing's erase is verified,
 and a boot that finds that cut short on an unpaired gadget finishes it. A boot
-that finds an unpair cut short finishes it the same way. Every owner change
+that finds an unpair cut short finishes it the same way. Every unpair and reset
+also forgets the saved Wi-Fi with the pairing, whichever path started it (the
+BLE `unpair`, the Muse removing the device, a revoked device token, the reset
+hold, menu or token proof clear, and a boot that finishes one, which holds config
+writes until its restart as a revoked token's unpair does, and whose erase that
+keeps failing never restarts: the app task tries it again): Link's networks
+(names, passwords, the other known ones, a Wi-Fi trial's records), the Wi-Fi
+driver's and Muse's own copies, and the live connection, which drops with no
+reconnect before the restart (`tests/test_link_token_refusal.py`,
+`tests/test_link_config_store.py`). A reset that fails restarts only once its
+record is stored (boot finishes it); otherwise writes stay held, no saved
+network is joined, and the whole reset is queued again on the app task, never
+guessed at from what's left. A boot that finds any reset's record left
+(this firmware's or an older one's) finishes it as an unpair, the Wi-Fi
+driver's and Muse's copies first, while the record is still there. Setting the
+gadget up again isn't an unpair: the network the setup brings, a failed setup's
+clean-up and the Wi-Fi trial keep theirs (a failed setup's clean-up records
+`keep_wifi`, which older firmware reads too, so an update rolled back mid-way
+still boots; cut short, it finishes as an unpair). Every owner change
 restarts the gadget before a new owner uses it (after its answer, a new owner's
 `auth_ok`, or at boot), so nothing the last owner's settings left in RAM stays;
 the restart's last step erases again whatever a component wrote back meanwhile
@@ -750,7 +769,8 @@ update round, a power cut) keeps what was set by hand. Its commit marks itself
 first (`SETUP_STAGED_COMMITTING`), so a boot that finds it cut short once what
 was set by hand began to go finishes it rather than drop it. With no pairing
 to erase first, its late part goes at once, and with no owner before it, it
-restarts only if it closed the avatar's files, the boot that finishes it too
+restarts only if it closed the avatar's files (avatar sync's or the pixel
+pack's, on a build without Apps), the boot that finishes it too
 (`owner_data_forget_unowned()`, `tests/test_link_gadget_setup.py`,
 `tests/test_link_token_refusal.py`, `tests/test_setup_ota_round.py`). What an
 owner change drops beside the records goes in one place on every path
@@ -767,8 +787,8 @@ the saved voice notes and the latest reply too, before the new one can be read
 A re-setup sweeps what was written back before its `auth_ok`, not at its
 restart, so what the new owner's phone writes meanwhile stays
 (`owner_data_sweep_before_answer()`), and a boot that finishes an owner change a
-power cut stopped sweeps what was written back before the cut
-(`owner_data_sweep_early()`). Settings' "Forget paired
+power cut stopped with the gadget unpaired sweeps what was written back before
+the cut, the Wi-Fi copies included (`owner_data_sweep_early()`). Settings' "Forget paired
 phones" erases NimBLE's NVS namespace with its store, address records included
 (`tests/test_link_ble_lifecycle_contract.py`). Every
 build without BLE gadget audio, Home Link boards included, sends `auth_ok` only
@@ -781,7 +801,14 @@ way a phone sets Wi-Fi up. A setup that runs out of time (no `provision_v2`
 within 2 minutes of the press, no retry within 2 minutes of a failed Wi-Fi
 join, or on Home Link no press within its 60 s window) ends with an encrypted
 `pairing_confirm_timeout` and a disconnect, and the phone has to start again,
-press included. The status is sealed as the session's keys are cleared
+press included. A retry after a failed join that starts (past
+`on_provision()`'s refusals: the operation gate, attestation, a used session;
+before it writes anything) has 2 minutes of its own, as the first request has
+from when it was queued, so the idle limit never ends one in progress; a
+refused retry, or another request on a session that already set the device up
+(a persistent Link's), renews nothing. An attempt whose Wi-Fi failure comes
+after its own window ends the session the same way (`setup_fail_for_session()`). The limit's log says which ran out
+(`test_link_pairing_handshake`). The status is sealed as the session's keys are cleared
 (`link_pairing.c` `seal_timeout_status_locked()`), so it still goes out after
 the deadline.
 
@@ -933,8 +960,9 @@ call's `POST /voice/realtime` and `POST /voice/end-call`:
   range (or a `200` with the whole file), and it has to fit the frame bound
   below. `main/image_fetch.c` (`vm_get_range()`, for `display.show_image`)
   and `main/mg_face.c` (the avatar face, `CONFIG_MUSE_AVATAR_FACE`: off by
-  default, on in the BLE gadget overlays; it only reads its own face.jpg)
-  read VM files this way.
+  default, on in the BLE gadget overlays; it only reads its own face.jpg,
+  and while there's none, the Muse's own avatar from `/api/gadget/identity`
+  on the Gadget API) read VM files this way.
 - `POST /fs/upload`: writes a file, as a `multipart/form-data` body with the
   text fields `path` (required), `overwrite` (`true` or `1` replaces an
   existing file; otherwise it is kept) and `create_parent` (missing parent
@@ -1847,10 +1875,16 @@ its constants.
   (On one gadget the old stay-online rule
   gave 136 reopens in 8 h.) **Never a re-check of what the gadget has**, on
   every build, Wi-Fi included: the avatar face looks once at boot, at the
-  face's selection, at setup (its restart) and on face.set, never per open
-  or on a timer, picture or not (the W175's 404 every 60 s); a failed look
-  again at the next open (`mg_face_core.h`, `face_sched_t`). It never asks
-  Muse to make the picture. Nothing else re-fetches
+  face's selection, at setup (its restart) and on face.set, and once per
+  open only while there's no face.jpg (no picture yet, or the Muse's own
+  avatar standing in for it): three small requests (face.jpg's probe, the
+  identity, the avatar copy's probe) on a session that's open anyway, never
+  holding it, and none while a look is owed; never on a timer (the W175's
+  404 every 60 s). A failed look (no answer, a server error, a broken read
+  or store) again 30 s doubling to 5 min, at the next open
+  (`mg_face_core.h`, `face_sched_t`); one that failed past face.jpg (the
+  avatar's) doesn't hold the session for its retries. It never asks Muse to
+  make the picture. Nothing else re-fetches
   periodically: the picture test waits for its one invoke (2 min), and
   link.register goes once per session.
 - **The device session asks again while a task is active, and requests
